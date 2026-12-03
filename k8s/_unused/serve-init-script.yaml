@@ -1,0 +1,9 @@
+# 클러스터 가동본에서 내려받음 (2026-12-02). 큐레이션 전 상태입니다.
+# 적용 전 검토 필요 — 특히 image 태그·리소스·노드선택.
+apiVersion: v1
+data:
+  deploy_serve.sh: "#!/bin/bash\necho \"Waiting for Ray to start...\"\nsleep 45\n\ncd /app/rayserve\nfor attempt in 1 2 3 4 5; do\n    echo \"Serve deploy attempt $attempt...\"\n    python -c \"\nimport ray, sys\nsys.path.insert(0, '/app')\nsys.path.insert(0, '/app/rayserve')\nray.init(address='auto')\nimport importlib\nspec = importlib.util.spec_from_file_location('ensemble_app', '/app/rayserve/ensemble_app.py')\nmod = importlib.util.module_from_spec(spec)\nspec.loader.exec_module(mod)\nfrom ray import serve\nserve.run(mod.ensemble, name='ensemble', route_prefix='/', host='0.0.0.0')\nprint('Serve deployed successfully!')\n\" 2>&1\n    \n    if [ $? -eq 0 ]; then\n        echo \"Serve deploy success on attempt $attempt\"\n        exit 0\n    fi\n    echo \"Attempt $attempt failed, retrying in 30s...\"\n    sleep 30\ndone\necho \"Serve deploy failed after 5 attempts\"\n"
+kind: ConfigMap
+metadata:
+  name: serve-init-script
+  namespace: failure-prediction

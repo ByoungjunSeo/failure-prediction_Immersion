@@ -1,0 +1,54 @@
+# 클러스터 가동본에서 내려받음 (2026-12-02). 큐레이션 전 상태입니다.
+# 적용 전 검토 필요 — 특히 image 태그·리소스·노드선택.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mlflow
+  namespace: failure-prediction
+spec:
+  progressDeadlineSeconds: 600
+  replicas: 1
+  revisionHistoryLimit: 10
+  selector:
+    matchLabels:
+      app: mlflow
+  strategy:
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 25%
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        app: mlflow
+    spec:
+      containers:
+      - args:
+        - --host=0.0.0.0
+        - --port=5000
+        - --backend-store-uri=sqlite:///mlflow/mlflow.db
+        - --default-artifact-root=/mlflow/artifacts
+        command:
+        - mlflow
+        - server
+        image: ghcr.io/mlflow/mlflow:v2.9.0
+        imagePullPolicy: IfNotPresent
+        name: mlflow
+        ports:
+        - containerPort: 5000
+          protocol: TCP
+        resources: {}
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+        volumeMounts:
+        - mountPath: /mlflow
+          name: mlflow-data
+      dnsPolicy: ClusterFirst
+      restartPolicy: Always
+      schedulerName: default-scheduler
+      securityContext: {}
+      terminationGracePeriodSeconds: 30
+      volumes:
+      - name: mlflow-data
+        persistentVolumeClaim:
+          claimName: pvc-mlflow

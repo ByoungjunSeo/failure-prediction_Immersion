@@ -1,0 +1,85 @@
+# 클러스터 가동본에서 내려받음 (2026-12-02). 큐레이션 전 상태입니다.
+# 적용 전 검토 필요 — 특히 image 태그·리소스·노드선택.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app: pue-data-exporter
+  name: pue-data-exporter
+  namespace: failure-prediction
+spec:
+  progressDeadlineSeconds: 600
+  replicas: 1
+  revisionHistoryLimit: 10
+  selector:
+    matchLabels:
+      app: pue-data-exporter
+  strategy:
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 25%
+    type: RollingUpdate
+  template:
+    metadata:
+      annotations:
+        kubectl.kubernetes.io/restartedAt: '2026-06-22T03:12:20-04:00'
+      labels:
+        app: pue-data-exporter
+    spec:
+      containers:
+      - command:
+        - python3
+        - /app/exporter/app.py
+        envFrom:
+        - configMapRef:
+            name: pue-data-exporter-config
+        image: 10.100.230.130:5000/failure-pred:gpu-latest
+        imagePullPolicy: IfNotPresent
+        livenessProbe:
+          failureThreshold: 3
+          httpGet:
+            path: /healthz
+            port: 8080
+            scheme: HTTP
+          initialDelaySeconds: 10
+          periodSeconds: 30
+          successThreshold: 1
+          timeoutSeconds: 1
+        name: exporter
+        ports:
+        - containerPort: 8080
+          name: http
+          protocol: TCP
+        readinessProbe:
+          failureThreshold: 3
+          httpGet:
+            path: /healthz
+            port: 8080
+            scheme: HTTP
+          initialDelaySeconds: 5
+          periodSeconds: 10
+          successThreshold: 1
+          timeoutSeconds: 1
+        resources:
+          limits:
+            cpu: '1'
+            memory: 512Mi
+          requests:
+            cpu: 100m
+            memory: 128Mi
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+        volumeMounts:
+        - mountPath: /app/exporter
+          name: app
+          readOnly: true
+      dnsPolicy: ClusterFirst
+      restartPolicy: Always
+      schedulerName: default-scheduler
+      securityContext: {}
+      terminationGracePeriodSeconds: 30
+      volumes:
+      - configMap:
+          defaultMode: 420
+          name: pue-data-exporter-app
+        name: app

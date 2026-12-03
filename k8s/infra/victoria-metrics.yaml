@@ -1,0 +1,60 @@
+# 클러스터 가동본에서 내려받음 (2026-12-02). 큐레이션 전 상태입니다.
+# 적용 전 검토 필요 — 특히 image 태그·리소스·노드선택.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: victoria-metrics
+  namespace: failure-prediction
+spec:
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  podManagementPolicy: OrderedReady
+  replicas: 1
+  revisionHistoryLimit: 10
+  selector:
+    matchLabels:
+      app: victoria-metrics
+  serviceName: victoria-metrics-svc
+  template:
+    metadata:
+      labels:
+        app: victoria-metrics
+    spec:
+      containers:
+      - args:
+        - -storageDataPath=/storage
+        - -retentionPeriod=24
+        - -httpListenAddr=:8428
+        - -promscrape.config=/config/promscrape.yml
+        image: victoriametrics/victoria-metrics:latest
+        imagePullPolicy: Always
+        name: victoria-metrics
+        ports:
+        - containerPort: 8428
+          protocol: TCP
+        resources: {}
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+        volumeMounts:
+        - mountPath: /storage
+          name: vm-data
+        - mountPath: /config
+          name: promscrape
+      dnsPolicy: ClusterFirst
+      restartPolicy: Always
+      schedulerName: default-scheduler
+      securityContext: {}
+      terminationGracePeriodSeconds: 30
+      volumes:
+      - name: vm-data
+        persistentVolumeClaim:
+          claimName: pvc-victoria-metrics
+      - configMap:
+          defaultMode: 420
+          name: vm-promscrape
+        name: promscrape
+  updateStrategy:
+    rollingUpdate:
+      partition: 0
+    type: RollingUpdate

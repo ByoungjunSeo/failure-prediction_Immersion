@@ -1,0 +1,44 @@
+# 클러스터 가동본에서 내려받음 (2026-12-02). 큐레이션 전 상태입니다.
+# 적용 전 검토 필요 — 특히 image 태그·리소스·노드선택.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: serve-deployer
+  namespace: failure-prediction
+spec:
+  concurrencyPolicy: Forbid
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    metadata: {}
+    spec:
+      template:
+        metadata: {}
+        spec:
+          containers:
+          - args:
+            - "import requests, sys, logging\nlogging.basicConfig(level=logging.INFO)\nlogger = logging.getLogger(\"deployer\")\n\nAPI = \"http://failure-pred-api.failure-prediction:8000\"\ntry:\n    r = requests.get(f\"{API}/health\", timeout=5)\n    if r.status_code == 200:\n        logger.info(\"Serve OK: %s\", r.json())\n        sys.exit(0)\nexcept Exception:\n    pass\n\nlogger.warning(\"Serve down or proxy unreachable, redeploying with http_options...\")\nimport ray\nray.init(address=\"ray://failure-pred-head-svc.failure-prediction:10001\")\n\nsys.path.insert(0, \"/app\")\nsys.path.insert(0, \"/app/rayserve\")\nimport importlib\nspec = importlib.util.spec_from_file_location(\"ensemble_app\", \"/app/rayserve/ensemble_app.py\")\nmod = importlib.util.module_from_spec(spec)\nspec.loader.exec_module(mod)\nfrom ray import serve\ntry:\n    serve.shutdown()\n    logger.info(\"serve.shutdown() done\")\nexcept Exception as e:\n    logger.info(\"shutdown skipped: %s\", e)\nserve.start(proxy_location=\"EveryNode\", http_options={\"host\":\"0.0.0.0\",\"port\":8000})\nserve.run(mod.ensemble, name=\"ensemble\", route_prefix=\"/\")\nlogger.info(\"Serve deployed with 0.0.0.0 bind!\")\n"
+            command:
+            - python
+            - -c
+            image: 10.100.230.130:5000/failure-pred:gpu-latest
+            imagePullPolicy: IfNotPresent
+            name: deployer
+            resources: {}
+            terminationMessagePath: /dev/termination-log
+            terminationMessagePolicy: File
+            volumeMounts:
+            - mountPath: /app/rayserve
+              name: app-code
+          dnsPolicy: ClusterFirst
+          restartPolicy: OnFailure
+          schedulerName: default-scheduler
+          securityContext: {}
+          terminationGracePeriodSeconds: 30
+          volumes:
+          - configMap:
+              defaultMode: 420
+              name: ensemble-app
+            name: app-code
+  schedule: '* * * * *'
+  successfulJobsHistoryLimit: 1
+  suspend: false
