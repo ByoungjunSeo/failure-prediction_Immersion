@@ -62,7 +62,9 @@ Thumbs.db
 vendor/
 
 # --- Legacy (구 ESXi 시스템 — 현재 액침 서비스와 무관) ---
-docs/
+# docs/ 는 레거시라 통째로 제외하되, 현행 유지보수 문서는 추적합니다.
+docs/*
+!docs/maintenance/
 docs_kubernetes/
 src/esxi/
 src/collectors/esxi_*.py
@@ -87,3 +89,21 @@ alembic.ini
 
 # --- 로컬 GitHub 토큰 (커밋 금지) ---
 token.txt
+
+# --- IPMI / BMC 자격증명 (커밋 금지) ---
+.ipmi_creds
+*.ipmi_creds
+*ipmi_creds*
+
+# --- 유지보수: BMC IP 인벤토리 (커밋 금지) ---
+# nodes.conf 에는 BMC IP 가 들어갑니다. 예시는 nodes.conf.example 로 관리.
+scripts/maintenance/nodes.conf
+!scripts/maintenance/nodes.conf.example
+
+# --- 백업/셧다운 산출물 (대용량 + 클러스터 상태 스냅샷) ---
+# 주의: 'backup/' 처럼 쓰면 scripts/backup/ (스크립트 디렉토리)까지 잡힙니다.
+#       산출물 디렉토리 이름만 정확히 지정합니다.
+cluster-snapshot-*/
+shutdown-state-*/
+*.tar.gz
+checksums.sha256
