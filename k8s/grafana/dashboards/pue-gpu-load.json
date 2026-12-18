@@ -21,7 +21,7 @@
       "gridPos": {"h": 5, "w": 8, "x": 0, "y": 0},
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "targets": [
-        {"expr": "DCGM_FI_DEV_GPU_UTIL{Hostname=~\"node2|node3|node4\"}", "legendFormat": "{{Hostname}}", "instant": true}
+        {"expr": "max by (Hostname) (DCGM_FI_DEV_GPU_UTIL{Hostname=~\"node2|node3|node4\"})", "legendFormat": "{{Hostname}}", "instant": true}
       ],
       "fieldConfig": {"defaults": {
         "unit": "percent", "min": 0, "max": 100,
@@ -41,7 +41,7 @@
       "gridPos": {"h": 5, "w": 5, "x": 8, "y": 0},
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "targets": [
-        {"expr": "DCGM_FI_DEV_GPU_TEMP{Hostname=~\"node2|node3|node4\"}", "legendFormat": "{{Hostname}}", "instant": true}
+        {"expr": "max by (Hostname) (DCGM_FI_DEV_GPU_TEMP{Hostname=~\"node2|node3|node4\"})", "legendFormat": "{{Hostname}}", "instant": true}
       ],
       "fieldConfig": {"defaults": {
         "unit": "celsius",
@@ -61,7 +61,7 @@
       "gridPos": {"h": 5, "w": 5, "x": 13, "y": 0},
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "targets": [
-        {"expr": "DCGM_FI_DEV_POWER_USAGE{Hostname=~\"node2|node3|node4\"}", "legendFormat": "{{Hostname}}", "instant": true}
+        {"expr": "max by (Hostname) (DCGM_FI_DEV_POWER_USAGE{Hostname=~\"node2|node3|node4\"})", "legendFormat": "{{Hostname}}", "instant": true}
       ],
       "fieldConfig": {"defaults": {
         "unit": "watt",
@@ -82,7 +82,7 @@
       "gridPos": {"h": 5, "w": 6, "x": 18, "y": 0},
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "targets": [
-        {"expr": "DCGM_FI_DEV_FB_USED{Hostname=~\"node2|node3|node4\"} / (DCGM_FI_DEV_FB_USED{Hostname=~\"node2|node3|node4\"} + DCGM_FI_DEV_FB_FREE{Hostname=~\"node2|node3|node4\"}) * 100", "legendFormat": "{{Hostname}}", "instant": true}
+        {"expr": "max by (Hostname) (DCGM_FI_DEV_FB_USED{Hostname=~\"node2|node3|node4\"} / (DCGM_FI_DEV_FB_USED{Hostname=~\"node2|node3|node4\"} + DCGM_FI_DEV_FB_FREE{Hostname=~\"node2|node3|node4\"})) * 100", "legendFormat": "{{Hostname}}", "instant": true}
       ],
       "fieldConfig": {"defaults": {
         "unit": "percent", "min": 0, "max": 100,
@@ -103,8 +103,8 @@
       "gridPos": {"h": 9, "w": 12, "x": 0, "y": 5},
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "targets": [
-        {"expr": "avg_over_time(DCGM_FI_DEV_GPU_UTIL{Hostname=~\"node2|node3|node4\"}[90s])", "legendFormat": "{{Hostname}} (90s avg)"},
-        {"expr": "DCGM_FI_DEV_GPU_UTIL{Hostname=~\"node2|node3|node4\"}", "legendFormat": "{{Hostname}} (instant)"}
+        {"expr": "max by (Hostname) (avg_over_time(DCGM_FI_DEV_GPU_UTIL{Hostname=~\"node2|node3|node4\"}[90s]))", "legendFormat": "{{Hostname}} (90s avg)"},
+        {"expr": "max by (Hostname) (DCGM_FI_DEV_GPU_UTIL{Hostname=~\"node2|node3|node4\"})", "legendFormat": "{{Hostname}} (instant)"}
       ],
       "fieldConfig": {"defaults": {
         "unit": "percent", "min": 0, "max": 100,
@@ -125,7 +125,7 @@
       "gridPos": {"h": 9, "w": 12, "x": 12, "y": 5},
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "targets": [
-        {"expr": "DCGM_FI_DEV_POWER_USAGE{Hostname=~\"node2|node3|node4\"}", "legendFormat": "{{Hostname}}"}
+        {"expr": "max by (Hostname) (DCGM_FI_DEV_POWER_USAGE{Hostname=~\"node2|node3|node4\"})", "legendFormat": "{{Hostname}}"}
       ],
       "fieldConfig": {"defaults": {
         "unit": "watt", "min": 0,
@@ -139,7 +139,7 @@
       "gridPos": {"h": 8, "w": 6, "x": 0, "y": 14},
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "targets": [
-        {"expr": "DCGM_FI_DEV_GPU_TEMP{Hostname=~\"node2|node3|node4\"}", "legendFormat": "{{Hostname}}"}
+        {"expr": "max by (Hostname) (DCGM_FI_DEV_GPU_TEMP{Hostname=~\"node2|node3|node4\"})", "legendFormat": "{{Hostname}}"}
       ],
       "fieldConfig": {"defaults": {
         "unit": "celsius", "min": 20, "max": 95,
@@ -159,9 +159,9 @@
       "gridPos": {"h": 8, "w": 6, "x": 6, "y": 14},
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "targets": [
-        {"expr": "(avg_over_time(DCGM_FI_DEV_GPU_UTIL{Hostname=\"node2\"}[90s]) + DCGM_FI_DEV_POWER_USAGE{Hostname=\"node2\"} / 180 * 100) / 2", "legendFormat": "node2 (5060 Ti)"},
-        {"expr": "(avg_over_time(DCGM_FI_DEV_GPU_UTIL{Hostname=\"node3\"}[90s]) + DCGM_FI_DEV_POWER_USAGE{Hostname=\"node3\"} / 180 * 100) / 2", "legendFormat": "node3 (5060 Ti)"},
-        {"expr": "(avg_over_time(DCGM_FI_DEV_GPU_UTIL{Hostname=\"node4\"}[90s]) + DCGM_FI_DEV_POWER_USAGE{Hostname=\"node4\"} / 360 * 100) / 2", "legendFormat": "node4 (5080)"}
+        {"expr": "(max by (Hostname) (avg_over_time(DCGM_FI_DEV_GPU_UTIL{Hostname=\"node2\"}[90s])) + max by (Hostname) (DCGM_FI_DEV_POWER_USAGE{Hostname=\"node2\"}) / 180 * 100) / 2", "legendFormat": "node2 (5060 Ti)"},
+        {"expr": "(max by (Hostname) (avg_over_time(DCGM_FI_DEV_GPU_UTIL{Hostname=\"node3\"}[90s])) + max by (Hostname) (DCGM_FI_DEV_POWER_USAGE{Hostname=\"node3\"}) / 180 * 100) / 2", "legendFormat": "node3 (5060 Ti)"},
+        {"expr": "(max by (Hostname) (avg_over_time(DCGM_FI_DEV_GPU_UTIL{Hostname=\"node4\"}[90s])) + max by (Hostname) (DCGM_FI_DEV_POWER_USAGE{Hostname=\"node4\"}) / 360 * 100) / 2", "legendFormat": "node4 (5080)"}
       ],
       "fieldConfig": {"defaults": {
         "unit": "percent", "min": 0, "max": 100,
@@ -177,13 +177,13 @@
     {
       "id": 22,
       "type": "timeseries",
-      "title": "Total GPU Power (node2-4)",
+      "title": "Total GPU Power (전 노드 합계)",
       "description": "Combined GPU power draw — correlates with PUE thermal impact",
       "gridPos": {"h": 8, "w": 6, "x": 12, "y": 14},
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "targets": [
-        {"expr": "sum(DCGM_FI_DEV_POWER_USAGE{Hostname=~\"node2|node3|node4\"})", "legendFormat": "Total GPU Power"},
-        {"expr": "DCGM_FI_DEV_POWER_USAGE{Hostname=~\"node2|node3|node4\"}", "legendFormat": "{{Hostname}}"}
+        {"expr": "pue:gpu_power_watts:raw", "legendFormat": "Total GPU Power"},
+        {"expr": "max by (Hostname) (DCGM_FI_DEV_POWER_USAGE{Hostname=~\"node2|node3|node4\"})", "legendFormat": "{{Hostname}}"}
       ],
       "fieldConfig": {"defaults": {
         "unit": "watt", "min": 0,
@@ -202,7 +202,7 @@
       "gridPos": {"h": 8, "w": 6, "x": 18, "y": 14},
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "targets": [
-        {"expr": "DCGM_FI_DEV_FB_USED{Hostname=~\"node2|node3|node4\"} / (DCGM_FI_DEV_FB_USED{Hostname=~\"node2|node3|node4\"} + DCGM_FI_DEV_FB_FREE{Hostname=~\"node2|node3|node4\"}) * 100", "legendFormat": "{{Hostname}}"}
+        {"expr": "max by (Hostname) (DCGM_FI_DEV_FB_USED{Hostname=~\"node2|node3|node4\"} / (DCGM_FI_DEV_FB_USED{Hostname=~\"node2|node3|node4\"} + DCGM_FI_DEV_FB_FREE{Hostname=~\"node2|node3|node4\"})) * 100", "legendFormat": "{{Hostname}}"}
       ],
       "fieldConfig": {"defaults": {
         "unit": "percent", "min": 0, "max": 100,
@@ -222,7 +222,7 @@
       "gridPos": {"h": 4, "w": 12, "x": 0, "y": 22},
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "targets": [
-        {"expr": "DCGM_FI_DEV_XID_ERRORS{Hostname=~\"node1|node2|node3|node4\"}", "legendFormat": "{{Hostname}}", "instant": true}
+        {"expr": "max by (Hostname) (DCGM_FI_DEV_XID_ERRORS{Hostname=~\"node1|node2|node3|node4\"})", "legendFormat": "{{Hostname}}", "instant": true}
       ],
       "fieldConfig": {"defaults": {
         "thresholds": {"mode": "absolute", "steps": [
@@ -241,7 +241,7 @@
       "gridPos": {"h": 4, "w": 12, "x": 12, "y": 22},
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "targets": [
-        {"expr": "DCGM_FI_DEV_FB_USED{Hostname=~\"node2|node3|node4\"}", "legendFormat": "{{Hostname}}", "instant": true}
+        {"expr": "max by (Hostname) (DCGM_FI_DEV_FB_USED{Hostname=~\"node2|node3|node4\"})", "legendFormat": "{{Hostname}}", "instant": true}
       ],
       "fieldConfig": {"defaults": {
         "unit": "decmbytes",
@@ -261,7 +261,7 @@
       "gridPos": {"h": 6, "w": 8, "x": 0, "y": 26},
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "targets": [
-        {"expr": "sum(DCGM_FI_DEV_POWER_USAGE{Hostname=~\"node2|node3|node4\"}) + on() furiosa_npu_hw_power{label=\"rms\"}", "legendFormat": "IT Total", "instant": true}
+        {"expr": "pue:gpu_power_watts:raw + on() max(furiosa_npu_hw_power{label=\"rms\"})", "legendFormat": "IT Total", "instant": true}
       ],
       "fieldConfig": {"defaults": {
         "unit": "watt",
@@ -278,12 +278,12 @@
     {
       "id": 41,
       "type": "stat",
-      "title": "GPU Total (node2-4)",
+      "title": "GPU Total (전 노드 합계)",
       "description": "GPU power sum — node1 excluded (control-plane)",
       "gridPos": {"h": 6, "w": 4, "x": 8, "y": 26},
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "targets": [
-        {"expr": "sum(DCGM_FI_DEV_POWER_USAGE{Hostname=~\"node2|node3|node4\"})", "legendFormat": "GPU Total", "instant": true}
+        {"expr": "pue:gpu_power_watts:raw", "legendFormat": "GPU Total", "instant": true}
       ],
       "fieldConfig": {"defaults": {
         "unit": "watt",
@@ -302,7 +302,7 @@
       "gridPos": {"h": 6, "w": 4, "x": 12, "y": 26},
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "targets": [
-        {"expr": "furiosa_npu_hw_power{label=\"rms\"}", "legendFormat": "NPU (RNGD)", "instant": true}
+        {"expr": "max(furiosa_npu_hw_power{label=\"rms\"})", "legendFormat": "NPU (RNGD)", "instant": true}
       ],
       "fieldConfig": {"defaults": {
         "unit": "watt",
@@ -340,10 +340,10 @@
       "gridPos": {"h": 9, "w": 12, "x": 0, "y": 32},
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "targets": [
-        {"expr": "sum(DCGM_FI_DEV_POWER_USAGE{Hostname=~\"node2|node3|node4\"}) + on() furiosa_npu_hw_power{label=\"rms\"}", "legendFormat": "IT Total"},
-        {"expr": "sum(DCGM_FI_DEV_POWER_USAGE{Hostname=~\"node2|node3|node4\"})", "legendFormat": "GPU Total (node2-4)"},
-        {"expr": "furiosa_npu_hw_power{label=\"rms\"}", "legendFormat": "NPU (node5)"},
-        {"expr": "DCGM_FI_DEV_POWER_USAGE{Hostname=~\"node2|node3|node4\"}", "legendFormat": "{{Hostname}}"}
+        {"expr": "pue:gpu_power_watts:raw + on() max(furiosa_npu_hw_power{label=\"rms\"})", "legendFormat": "IT Total"},
+        {"expr": "pue:gpu_power_watts:raw", "legendFormat": "GPU Total (전 노드 합계)"},
+        {"expr": "max(furiosa_npu_hw_power{label=\"rms\"})", "legendFormat": "NPU (node5)"},
+        {"expr": "max by (Hostname) (DCGM_FI_DEV_POWER_USAGE{Hostname=~\"node2|node3|node4\"})", "legendFormat": "{{Hostname}}"}
       ],
       "fieldConfig": {"defaults": {
         "unit": "watt", "min": 0,
@@ -352,7 +352,7 @@
       "overrides": [
         {"matcher": {"id": "byName", "options": "IT Total"},
          "properties": [{"id": "custom.lineWidth", "value": 3}, {"id": "custom.fillOpacity", "value": 0}, {"id": "color", "value": {"fixedColor": "white", "mode": "fixed"}}]},
-        {"matcher": {"id": "byName", "options": "GPU Total (node2-4)"},
+        {"matcher": {"id": "byName", "options": "GPU Total (전 노드 합계)"},
          "properties": [{"id": "custom.lineWidth", "value": 2}, {"id": "custom.fillOpacity", "value": 5}, {"id": "color", "value": {"fixedColor": "green", "mode": "fixed"}}]},
         {"matcher": {"id": "byName", "options": "NPU (node5)"},
          "properties": [{"id": "custom.lineWidth", "value": 2}, {"id": "custom.fillOpacity", "value": 5}, {"id": "color", "value": {"fixedColor": "purple", "mode": "fixed"}}]}
@@ -366,8 +366,8 @@
       "gridPos": {"h": 9, "w": 12, "x": 12, "y": 32},
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "targets": [
-        {"expr": "DCGM_FI_DEV_POWER_USAGE{Hostname=~\"node2|node3|node4\"}", "legendFormat": "{{Hostname}}"},
-        {"expr": "furiosa_npu_hw_power{label=\"rms\"}", "legendFormat": "node5 (NPU)"}
+        {"expr": "max by (Hostname) (DCGM_FI_DEV_POWER_USAGE{Hostname=~\"node2|node3|node4\"})", "legendFormat": "{{Hostname}}"},
+        {"expr": "max(furiosa_npu_hw_power{label=\"rms\"})", "legendFormat": "node5 (NPU)"}
       ],
       "fieldConfig": {"defaults": {
         "unit": "watt", "min": 0,
@@ -377,6 +377,26 @@
         {"matcher": {"id": "byName", "options": "node5 (NPU)"},
          "properties": [{"id": "color", "value": {"fixedColor": "purple", "mode": "fixed"}}]}
       ]}
+    },
+    {
+      "id": 52,
+      "type": "timeseries",
+      "title": "래치된 GPU 수 (진단용 — 필터 아님)",
+      "description": "pue:gpu_latched:count — 전력 stddev 가 30분간 정확히 0 인 GPU 수. 0 이면 정상. 위 전력 패널은 pue:gpu_power_watts:raw(무필터)를 쓰며, 이 지표는 해석 보조용으로만 병기한다. pue:gpu_power_watts:valid 는 unless on(Hostname, gpu) 조인 결함으로 정상 GPU 까지 제외하므로 사용하지 않는다.",
+      "gridPos": {"h": 5, "w": 24, "x": 0, "y": 41},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "targets": [
+        {"expr": "pue:gpu_latched:count", "legendFormat": "래치된 GPU 수"}
+      ],
+      "fieldConfig": {"defaults": {
+        "unit": "short", "min": 0, "decimals": 0,
+        "custom": {"drawStyle": "line", "lineWidth": 2, "fillOpacity": 20, "lineInterpolation": "stepAfter"},
+        "thresholds": {"mode": "absolute", "steps": [
+          {"color": "green", "value": null},
+          {"color": "red", "value": 1}
+        ]}
+      },
+      "overrides": []}
     }
   ]
 }

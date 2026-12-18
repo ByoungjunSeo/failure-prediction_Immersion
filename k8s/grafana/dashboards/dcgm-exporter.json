@@ -100,10 +100,10 @@
       "steppedLine": false,
       "targets": [
         {
-          "expr": "DCGM_FI_DEV_GPU_TEMP{instance=~\"${instance}\", gpu=~\"${gpu}\"}",
+          "expr": "max by (Hostname) (DCGM_FI_DEV_GPU_TEMP{instance=~\"${instance}\", gpu=~\"${gpu}\"})",
           "instant": false,
           "interval": "",
-          "legendFormat": "GPU {{gpu}}",
+          "legendFormat": "{{Hostname}}",
           "refId": "A"
         }
       ],
@@ -198,7 +198,7 @@
       "pluginVersion": "6.7.3",
       "targets": [
         {
-          "expr": "avg(DCGM_FI_DEV_GPU_TEMP{instance=~\"${instance}\", gpu=~\"${gpu}\"})",
+          "expr": "avg(max by (Hostname) (DCGM_FI_DEV_GPU_TEMP{instance=~\"${instance}\", gpu=~\"${gpu}\"}))",
           "interval": "",
           "legendFormat": "",
           "refId": "A"
@@ -253,9 +253,9 @@
       "steppedLine": false,
       "targets": [
         {
-          "expr": "DCGM_FI_DEV_POWER_USAGE{instance=~\"${instance}\", gpu=~\"${gpu}\"}",
+          "expr": "max by (Hostname) (DCGM_FI_DEV_POWER_USAGE{instance=~\"${instance}\", gpu=~\"${gpu}\"})",
           "interval": "",
-          "legendFormat": "GPU {{gpu}}",
+          "legendFormat": "{{Hostname}}",
           "refId": "A"
         }
       ],
@@ -353,7 +353,7 @@
       "pluginVersion": "6.7.3",
       "targets": [
         {
-          "expr": "sum(DCGM_FI_DEV_POWER_USAGE{instance=~\"${instance}\", gpu=~\"${gpu}\"})",
+          "expr": "sum(max by (Hostname) (DCGM_FI_DEV_POWER_USAGE{instance=~\"${instance}\", gpu=~\"${gpu}\"}))",
           "interval": "",
           "legendFormat": "",
           "refId": "A"
@@ -409,11 +409,11 @@
       "steppedLine": false,
       "targets": [
         {
-          "expr": "DCGM_FI_DEV_SM_CLOCK{instance=~\"${instance}\", gpu=~\"${gpu}\"} * 1000000",
+          "expr": "max by (Hostname) (DCGM_FI_DEV_SM_CLOCK{instance=~\"${instance}\", gpu=~\"${gpu}\"}) * 1000000",
           "format": "time_series",
           "interval": "",
           "intervalFactor": 1,
-          "legendFormat": "GPU {{gpu}}",
+          "legendFormat": "{{Hostname}}",
           "refId": "A"
         }
       ],
@@ -502,9 +502,9 @@
       "steppedLine": false,
       "targets": [
         {
-          "expr": "DCGM_FI_DEV_GPU_UTIL{instance=~\"${instance}\", gpu=~\"${gpu}\"}",
+          "expr": "max by (Hostname) (DCGM_FI_DEV_GPU_UTIL{instance=~\"${instance}\", gpu=~\"${gpu}\"})",
           "interval": "",
-          "legendFormat": "GPU {{gpu}}",
+          "legendFormat": "{{Hostname}}",
           "refId": "A"
         }
       ],
@@ -591,9 +591,9 @@
       "steppedLine": false,
       "targets": [
         {
-          "expr": "DCGM_FI_DEV_FB_USED{instance=~\"${instance}\", gpu=~\"${gpu}\"}",
+          "expr": "max by (Hostname) (DCGM_FI_DEV_FB_USED{instance=~\"${instance}\", gpu=~\"${gpu}\"})",
           "interval": "",
-          "legendFormat": "GPU {{gpu}}",
+          "legendFormat": "{{Hostname}}",
           "refId": "A"
         }
       ],
@@ -681,9 +681,9 @@
       "steppedLine": false,
       "targets": [
         {
-          "expr": "DCGM_FI_PROF_PIPE_TENSOR_ACTIVE{instance=~\"${instance}\", gpu=~\"${gpu}\"}",
+          "expr": "max by (Hostname) (DCGM_FI_PROF_PIPE_TENSOR_ACTIVE{instance=~\"${instance}\", gpu=~\"${gpu}\"})",
           "interval": "",
-          "legendFormat": "GPU {{gpu}}",
+          "legendFormat": "{{Hostname}}",
           "refId": "A"
         }
       ],
@@ -741,7 +741,7 @@
         "datasource": {"type": "prometheus", "uid": "prometheus"},
         "definition": "label_values(DCGM_FI_DEV_GPU_TEMP, instance)",
         "hide": 0,
-        "includeAll": false,
+        "includeAll": true,
         "label": null,
         "multi": true,
         "name": "instance",

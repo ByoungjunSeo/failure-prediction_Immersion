@@ -20,7 +20,7 @@
       "gridPos": {"h": 6, "w": 24, "x": 0, "y": 0},
       "datasource": {"type": "prometheus", "uid": "victoria-metrics"},
       "targets": [{
-        "expr": "failure_pred_score{target_type=\"node\"}",
+        "expr": "max by (target_id) (failure_pred_score{target_type=\"node\"})",
         "legendFormat": "{{target_id}}",
         "instant": true
       }],
@@ -44,7 +44,7 @@
       "gridPos": {"h": 9, "w": 12, "x": 0, "y": 6},
       "datasource": {"type": "prometheus", "uid": "victoria-metrics"},
       "targets": [{
-        "expr": "failure_pred_score{target_type=\"node\"}",
+        "expr": "max by (target_id) (failure_pred_score{target_type=\"node\"})",
         "legendFormat": "{{target_id}}"
       }],
       "fieldConfig": {"defaults": {
@@ -60,7 +60,7 @@
       "gridPos": {"h": 9, "w": 12, "x": 12, "y": 6},
       "datasource": {"type": "prometheus", "uid": "victoria-metrics"},
       "targets": [{
-        "expr": "failure_pred_risk_level{target_type=\"node\"}",
+        "expr": "max by (target_id) (failure_pred_risk_level{target_type=\"node\"})",
         "legendFormat": "{{target_id}}"
       }],
       "fieldConfig": {"defaults": {
@@ -85,7 +85,7 @@
       "gridPos": {"h": 8, "w": 8, "x": 0, "y": 15},
       "datasource": {"type": "prometheus", "uid": "victoria-metrics"},
       "targets": [{
-        "expr": "failure_pred_model_score{target_type=\"node\",target_id=\"node1\"}",
+        "expr": "max by (model) (failure_pred_model_score{target_type=\"node\",target_id=\"node1\"})",
         "legendFormat": "{{model}}"
       }],
       "fieldConfig": {"defaults": {"unit": "percentunit", "min": 0, "max": 1}}
@@ -97,7 +97,7 @@
       "gridPos": {"h": 8, "w": 8, "x": 8, "y": 15},
       "datasource": {"type": "prometheus", "uid": "victoria-metrics"},
       "targets": [{
-        "expr": "failure_pred_model_score{target_type=\"node\",target_id=\"node4\"}",
+        "expr": "max by (model) (failure_pred_model_score{target_type=\"node\",target_id=\"node4\"})",
         "legendFormat": "{{model}}"
       }],
       "fieldConfig": {"defaults": {"unit": "percentunit", "min": 0, "max": 1}}
@@ -109,7 +109,7 @@
       "gridPos": {"h": 8, "w": 8, "x": 16, "y": 15},
       "datasource": {"type": "prometheus", "uid": "victoria-metrics"},
       "targets": [{
-        "expr": "failure_pred_model_score{target_type=\"node\",target_id=\"node5\"}",
+        "expr": "max by (model) (failure_pred_model_score{target_type=\"node\",target_id=\"node5\"})",
         "legendFormat": "{{model}}"
       }],
       "fieldConfig": {"defaults": {"unit": "percentunit", "min": 0, "max": 1}}

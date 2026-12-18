@@ -56,7 +56,7 @@
       "gridPos": {"h": 5, "w": 24, "x": 0, "y": 1},
       "datasource": {"type": "prometheus", "uid": "victoria-metrics"},
       "targets": [{
-        "expr": "failure_pred_score{target_type=\"node\",target_id=~\"$node\"}",
+        "expr": "max by (target_id) (failure_pred_score{target_type=\"node\",target_id=~\"$node\"})",
         "legendFormat": "{{target_id}}",
         "instant": true
       }],
@@ -80,7 +80,7 @@
       "gridPos": {"h": 7, "w": 14, "x": 0, "y": 6},
       "datasource": {"type": "prometheus", "uid": "victoria-metrics"},
       "targets": [{
-        "expr": "failure_pred_score{target_type=\"node\",target_id=~\"$node\"}",
+        "expr": "max by (target_id) (failure_pred_score{target_type=\"node\",target_id=~\"$node\"})",
         "legendFormat": "{{target_id}}"
       }],
       "fieldConfig": {"defaults": {
@@ -96,8 +96,8 @@
       "gridPos": {"h": 7, "w": 10, "x": 14, "y": 6},
       "datasource": {"type": "prometheus", "uid": "victoria-metrics"},
       "targets": [{
-        "expr": "failure_pred_model_score{target_type=\"node\",target_id=~\"$node\"}",
-        "legendFormat": "{{target_id}} {{model}}"
+        "expr": "max by (model) (failure_pred_model_score{target_type=\"node\",target_id=~\"$node\",model!=\"xgboost\"})",
+        "legendFormat": "{{model}}"
       }],
       "fieldConfig": {"defaults": {
         "unit": "percentunit",
@@ -183,7 +183,7 @@
       "gridPos": {"h": 6, "w": 4, "x": 12, "y": 14},
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "targets": [{
-        "expr": "DCGM_FI_DEV_GPU_UTIL{Hostname=~\"$node\"}",
+        "expr": "max by (Hostname) (DCGM_FI_DEV_GPU_UTIL{Hostname=~\"$node\"})",
         "legendFormat": "{{Hostname}}",
         "instant": true
       }],
@@ -367,7 +367,7 @@
       "gridPos": {"h": 7, "w": 6, "x": 0, "y": 36},
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "targets": [{
-        "expr": "DCGM_FI_DEV_GPU_UTIL{Hostname=~\"$node\"}",
+        "expr": "max by (Hostname) (DCGM_FI_DEV_GPU_UTIL{Hostname=~\"$node\"})",
         "legendFormat": "{{Hostname}}"
       }],
       "fieldConfig": {"defaults": {
@@ -383,7 +383,7 @@
       "gridPos": {"h": 7, "w": 6, "x": 6, "y": 36},
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "targets": [{
-        "expr": "DCGM_FI_DEV_GPU_TEMP{Hostname=~\"$node\"}",
+        "expr": "max by (Hostname) (DCGM_FI_DEV_GPU_TEMP{Hostname=~\"$node\"})",
         "legendFormat": "{{Hostname}}"
       }],
       "fieldConfig": {"defaults": {
@@ -403,7 +403,7 @@
       "gridPos": {"h": 7, "w": 6, "x": 12, "y": 36},
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "targets": [{
-        "expr": "DCGM_FI_DEV_POWER_USAGE{Hostname=~\"$node\"}",
+        "expr": "max by (Hostname) (DCGM_FI_DEV_POWER_USAGE{Hostname=~\"$node\"})",
         "legendFormat": "{{Hostname}}"
       }],
       "fieldConfig": {"defaults": {
@@ -419,11 +419,11 @@
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "targets": [
         {
-          "expr": "DCGM_FI_DEV_FB_USED{Hostname=~\"$node\"}",
+          "expr": "max by (Hostname) (DCGM_FI_DEV_FB_USED{Hostname=~\"$node\"})",
           "legendFormat": "{{Hostname}} used"
         },
         {
-          "expr": "DCGM_FI_DEV_FB_USED{Hostname=~\"$node\"} + DCGM_FI_DEV_FB_FREE{Hostname=~\"$node\"} + DCGM_FI_DEV_FB_RESERVED{Hostname=~\"$node\"}",
+          "expr": "max by (Hostname) (DCGM_FI_DEV_FB_USED{Hostname=~\"$node\"} + DCGM_FI_DEV_FB_FREE{Hostname=~\"$node\"} + DCGM_FI_DEV_FB_RESERVED{Hostname=~\"$node\"})",
           "legendFormat": "{{Hostname}} total"
         }
       ],
@@ -473,7 +473,7 @@
       "gridPos": {"h": 7, "w": 6, "x": 6, "y": 44},
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "targets": [{
-        "expr": "furiosa_npu_hw_temperature{hostname=~\"$node\"}",
+        "expr": "max by (hostname, label) (furiosa_npu_hw_temperature{hostname=~\"$node\"})",
         "legendFormat": "{{hostname}} {{label}}"
       }],
       "fieldConfig": {"defaults": {
@@ -493,7 +493,7 @@
       "gridPos": {"h": 7, "w": 6, "x": 12, "y": 44},
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "targets": [{
-        "expr": "furiosa_npu_hw_power{hostname=~\"$node\"}",
+        "expr": "max by (hostname) (furiosa_npu_hw_power{hostname=~\"$node\",label=\"rms\"})",
         "legendFormat": "{{hostname}}"
       }],
       "fieldConfig": {"defaults": {
@@ -509,11 +509,11 @@
       "datasource": {"type": "prometheus", "uid": "prometheus"},
       "targets": [
         {
-          "expr": "furiosa_npu_dram_usage{hostname=~\"$node\"}",
+          "expr": "max by (hostname) (furiosa_npu_dram_usage{hostname=~\"$node\"})",
           "legendFormat": "{{hostname}} used"
         },
         {
-          "expr": "furiosa_npu_dram_total{hostname=~\"$node\"}",
+          "expr": "max by (hostname) (furiosa_npu_dram_total{hostname=~\"$node\"})",
           "legendFormat": "{{hostname}} total"
         }
       ],
