@@ -16,7 +16,10 @@ spec:
           restartPolicy: OnFailure
           containers:
           - name: ce-simulator
-            image: 10.100.230.130:5000/failure-pred:cpu-latest
+            # 2026-11-16: 실가동은 gpu-latest 였다. 드리프트를 실가동 쪽으로
+            # 맞춘 것이다 (apply 가 동작을 바꾸지 않도록). 이 CronJob 은
+            # 2026-05-13 부터 영구 suspend 상태다.
+            image: 10.100.230.130:5000/failure-pred:gpu-latest
             imagePullPolicy: IfNotPresent
             command: ["python", "-c"]
             args:

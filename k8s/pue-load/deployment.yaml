@@ -50,6 +50,17 @@ metadata:
   labels:
     app: pue-gpu-load
 spec:
+  # ★★ 경고 — 이 파일을 apply 하면 가동 중인 PUE 부하가 정지합니다 ★★
+  #
+  # replicas: 0 은 의도된 기본값(= 부하 OFF)이지만, 부하가 돌고 있는 상태에서
+  # `kubectl apply -f` 하면 replicas 가 0 으로 되돌아가 측정이 끊깁니다.
+  # 그 경우 조용히 멈추고 아무 경보도 나지 않습니다 (2026-11-16 기준).
+  #
+  # 설정만 바꾸고 부하는 유지하려면:
+  #   kubectl apply -f k8s/pue-load/deployment.yaml \
+  #     && kubectl -n failure-prediction scale deploy pue-gpu-load --replicas=1
+  # 또는 apply 전에 현재 replicas 를 확인해 두십시오:
+  #   kubectl -n failure-prediction get deploy pue-gpu-load -o jsonpath='{.spec.replicas}'
   replicas: 0          # OFF by default — scale to 1 to start PUE load
   strategy:
     type: Recreate     # avoid 2 controllers fighting over actors

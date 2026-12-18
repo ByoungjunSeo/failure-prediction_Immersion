@@ -1,0 +1,74 @@
+##
+## 로컬 컨테이너 레지스트리 (10.100.230.130:5000)
+##
+## failure-pred:{gpu,cpu,npu}-latest 이미지를 서빙합니다. 클러스터의 거의 모든
+## 워크로드가 이 레지스트리를 참조하므로, 죽으면 Ray head/worker 가
+## ImagePullBackOff 로 연쇄 실패하고 추론이 중단됩니다.
+##
+## ── 왜 DaemonSet 인가 (2026-10-15 전환) ──────────────────────
+## 원래 bare Pod 이었고, `kubectl drain --force` 가 이를 삭제하면 아무것도
+## 재생성하지 않아 두 번 사고가 났습니다 (2026-10-02 칠러 재가동,
+## 2026-10-15 node1 GPU cold cycle). 매번 수동 복구가 필요했습니다.
+##
+## DaemonSet 은 `drain --ignore-daemonsets` 가 evict 대상에서 제외하므로
+## drain 이 아예 건드리지 않습니다. 또 노드당 최대 1개가 보장되어
+## hostPort 5000 충돌이 구조적으로 불가능합니다.
+## (Deployment 로 하면 기본 RollingUpdate 가 2번째 Pod 을 만들려 하고,
+##  그 Pod 이 hostPort 5000 을 잡지 못해 rollout 이 영구 정지합니다.)
+##
+## ── 주의 ─────────────────────────────────────────────────────
+## nodeSelector 가 control-plane 이므로, 다른 노드에 control-plane 라벨이
+## 붙으면 그 노드에도 registry 가 뜨고 빈 hostPath 로 데이터가 갈라집니다.
+## 현재 control-plane 은 node1 하나뿐이라 문제되지 않지만,
+## control-plane 을 늘릴 때는 이 파일을 먼저 재검토해야 합니다.
+##
+## 데이터: hostPath /home/registry (node1 로컬, 약 13GB)
+##   → Longhorn 이 아니므로 볼륨 손상과 무관하게 살아남지만,
+##     node1 디스크 장애에는 무방비입니다.
+##
+## 적용:
+##   kubectl apply -f k8s/infra/registry.yaml
+## 검증:
+##   curl -s http://10.100.230.130:5000/v2/_catalog
+##   curl -s http://10.100.230.130:5000/v2/failure-pred/tags/list
+##
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: registry
+  namespace: failure-prediction
+  labels:
+    app: registry
+spec:
+  selector:
+    matchLabels:
+      app: registry
+  template:
+    metadata:
+      labels:
+        app: registry
+    spec:
+      nodeSelector:
+        node-role.kubernetes.io/control-plane: ""
+      tolerations:
+      - key: node-role.kubernetes.io/control-plane
+        operator: Exists
+        effect: NoSchedule
+      containers:
+      - name: registry
+        image: registry:2
+        ports:
+        - containerPort: 5000
+          hostPort: 5000
+        volumeMounts:
+        - name: registry-data
+          mountPath: /var/lib/registry
+        resources:
+          requests:
+            cpu: "100m"
+            memory: "128Mi"
+      volumes:
+      - name: registry-data
+        hostPath:
+          path: /home/registry
+          type: DirectoryOrCreate

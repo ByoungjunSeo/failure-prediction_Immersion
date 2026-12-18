@@ -7,7 +7,7 @@ Controller Pod (zero-resource Ray node, node2)
   -> PI feedback loop (every CONTROL_INTERVAL seconds)
   -> Thermal guardrail (GPU > TEMP_LIMIT -> force reduce)
   -> VRAM guardrail (VRAM > 85% -> freeze batch increase)
-  -> Xid error detection (auto-stop on GPU hardware error)
+  -> Xid error detection (quarantine the node on GPU hardware error)
 
 Safety mechanisms (post-incident hardening):
   1. Hard batch_size ceiling: clamp(MIN_BATCH, MAX_BATCH) always enforced
@@ -16,7 +16,8 @@ Safety mechanisms (post-incident hardening):
   4. PI output clamping: ±MAX_BATCH_DELTA per cycle
   5. Target util cap: max 85% (reject higher values)
   6. Soft start: initial batch at INITIAL_BATCH, warmup period
-  7. Xid error detection: auto-shutdown on DCGM_FI_DEV_XID_ERRORS
+  7. Xid error detection: edge-triggered on DCGM_FI_DEV_XID_ERRORS,
+     quarantines the affected node only (never stops the controller)
 
 node1 excluded: control-plane + inference only (GPU PCIe fault risk).
 
@@ -64,6 +65,9 @@ INITIAL_SLEEP  = float(os.getenv("INITIAL_SLEEP", "0.0"))
 
 # Safety: target util hard cap — never exceed this
 MAX_TARGET_UTIL = 85
+
+# Safety #7: how long a node stays quarantined after a new Xid event
+XID_EXCLUDE_SEC = int(os.getenv("XID_EXCLUDE_SEC", "300"))
 
 PROM_URL = os.getenv(
     "PROMETHEUS_URL",
@@ -349,6 +353,65 @@ class GPUTrainer:
         self.running = False
 
 
+# ─────────────────────── Safety #7: Xid quarantine ───────────────────────
+#
+# DCGM_FI_DEV_XID_ERRORS is a *latched* gauge: once a GPU raises an Xid it
+# keeps reporting that same code until the GPU (or DCGM itself) is reset.
+# The original `if xid > 0` test therefore re-fired on every control cycle
+# and on every process start, which on 2026-07-27 turned one transient
+# Xid 13 on a single node into a 5-hour cluster-wide outage (61 CrashLoops).
+#
+# The state below lives at module scope on purpose: ctrl.s[n] is rebuilt
+# from scratch whenever an actor is restarted, which would erase the Xid
+# history we need in order to tell a *new* event from a latched one.
+
+_node_xid_state = {}  # {node: {'prev_xid': int, 'excluded_until': float,
+                      #         'quarantined': bool}}
+
+
+def _get_node_state(node_name):
+    """Return per-node Xid state, initialising it on first use."""
+    if node_name not in _node_xid_state:
+        _node_xid_state[node_name] = {
+            "prev_xid": 0,
+            "excluded_until": 0.0,
+            "quarantined": False,
+        }
+    return _node_xid_state[node_name]
+
+
+def is_new_xid_event(node_name, current_xid):
+    """Edge-triggered Xid detection — filters out the latched repeats.
+
+    Only a transition to a different non-zero code counts as a new event.
+    ``None`` means "no reading this cycle" (scrape gap) and never counts,
+    leaving the remembered value untouched so a gap cannot re-trigger.
+    """
+    state = _get_node_state(node_name)
+    if current_xid is None:
+        return False
+    try:
+        cur = int(current_xid)
+    except (TypeError, ValueError):
+        return False
+    prev = state["prev_xid"]
+    state["prev_xid"] = cur
+    return cur > 0 and cur != prev
+
+
+def is_node_excluded(node_name):
+    """True while the node is inside its quarantine window."""
+    return time.time() < _get_node_state(node_name)["excluded_until"]
+
+
+def exclude_node(node_name, duration_sec=XID_EXCLUDE_SEC):
+    """Quarantine a single node.  Other nodes keep running untouched."""
+    state = _get_node_state(node_name)
+    state["excluded_until"] = time.time() + duration_sec
+    state["quarantined"] = True
+    log.warning("[%s] excluded for %ds", node_name, int(duration_sec))
+
+
 # ─────────────────────────── Feedback Controller ───────────────────────────
 
 class FeedbackController:
@@ -440,15 +503,31 @@ class FeedbackController:
             t = m.get("temp", s["temp"])
             p = m.get("power", s["power"])
             vram_pct = m.get("vram_pct", s["vram_pct"])
-            xid = m.get("xid", 0)
+            xid = m.get("xid")  # None = no reading this cycle
             s["util"], s["temp"], s["power"] = u, t, p
             s["vram_pct"] = vram_pct
 
-            # ── Safety #7: Xid error detection ──
-            if xid > 0:
-                log.error("[%s] XID ERROR %d detected! Emergency stop.",
-                          n, int(xid))
-                return None  # signal emergency shutdown
+            # ── Safety #7: Xid error detection (edge-triggered) ──
+            # A new Xid quarantines *this node only* — the controller and
+            # every other node keep running.  See the module-level notes.
+            xid_state = _get_node_state(n)
+            if is_new_xid_event(n, xid):
+                log.error("[%s] NEW XID %d detected — excluding for %ds",
+                          n, int(xid), XID_EXCLUDE_SEC)
+                exclude_node(n, XID_EXCLUDE_SEC)
+            if is_node_excluded(n):
+                # Quarantine: skip PI adjustment for this node only, so no
+                # further load *increase* is commanded.  The trainer keeps
+                # running at its last batch_size — this suppresses growth,
+                # it does not idle the GPU.
+                continue
+            if xid_state["quarantined"]:
+                # Window expired — resume control from a clean slate so the
+                # integral term does not wind up while we were skipping.
+                xid_state["quarantined"] = False
+                s["integral"] = 0.0
+                s["warmup_until"] = time.time() + WARMUP_SECONDS
+                log.info("[%s] XID quarantine cleared — resuming control", n)
 
             # ── Thermal guardrail (overrides everything) ──
             if t > self.temp_limit:
@@ -635,7 +714,7 @@ def main():
         TRAIN_D_MODEL, TRAIN_N_HEADS, TRAIN_E_LAYERS,
         TRAIN_D_FF, TRAIN_WIN_SIZE, INITIAL_BATCH,
     )
-    log.info("Safety: MAX_TARGET=%d%% VRAM_WARN=85%% Xid=auto-stop",
+    log.info("Safety: MAX_TARGET=%d%% VRAM_WARN=85%% Xid=quarantine",
              MAX_TARGET_UTIL)
     log.info("=" * 60)
 
@@ -747,11 +826,11 @@ def main():
             # 1. Feedback control step
             adj = ctrl.step(dt=CONTROL_INTERVAL)
 
-            # Safety #7: Xid detection — emergency shutdown
-            if adj is None:
-                log.error("XID ERROR — emergency shutdown! "
-                          "Killing all trainers.")
-                break
+            # Safety #7 is now a per-node quarantine handled inside step();
+            # a single node's Xid must never stop the whole controller.
+            if adj is None:  # defensive — step() no longer returns None
+                log.error("control step returned None — skipping cycle")
+                adj = {}
 
             # 2. Apply adjustments to actors
             for n, (bs, sl) in adj.items():

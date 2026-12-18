@@ -14,7 +14,9 @@ from ray import serve
 
 sys.path.insert(0, "/app")
 logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger(__name__)
+# "ray.serve" 로거를 써야 replica 로그 파일(logs/serve/replica_*.log)에 남는다.
+# 모듈 자체 로거(__name__)는 Serve 가 로깅을 재구성하면서 삼켜져 아무데도 안 남았다.
+logger = logging.getLogger("ray.serve")
 
 app = FastAPI(title="HPC Memory Failure Prediction API (K8s)")
 VM_URL = os.getenv("VICTORIA_METRICS_URL", "http://victoria-metrics-svc.failure-prediction:8428")
@@ -27,6 +29,71 @@ PROM_URL = os.getenv(
 SELF_NODES = ["node1", "node2", "node3", "node4", "node5"]
 SELF_NODE_INSTANCE = {f"node{i}": f"10.100.230.{129 + i}:9100"
                       for i in range(1, 6)}
+
+# 모델 1개가 앙상블 전체를 붙잡지 못하게 하는 상한. 초과하면 그 모델만 이번 사이클 제외.
+# Watchdog 임계(5s)보다 확실히 작아야 한다.
+MODEL_TIMEOUT_SEC = float(os.getenv("MODEL_TIMEOUT_SEC", "4.0"))
+
+
+def _no_score(model, reason):
+    """모델 실패를 명시적으로 표현한다. anomaly_score=None → 앙상블에서 제외.
+
+    0.5 같은 중립값을 돌려주면 죽은 모델이 계속 점수에 기여해서 장애가 은폐된다.
+    """
+    logger.warning("[%s] %s — excluded this cycle", model, reason)
+    return {"anomaly_score": None, "model": model, "error": reason}
+
+
+async def _call_model(model, awaitable):
+    """모델 하나를 MODEL_TIMEOUT_SEC 안에서 호출. 초과·실패 시 (model, None)."""
+    async def _run():
+        return await awaitable
+
+    try:
+        result = await asyncio.wait_for(_run(), timeout=MODEL_TIMEOUT_SEC)
+    except asyncio.TimeoutError:
+        logger.warning("[%s] timeout (%.1fs) — excluded this cycle", model, MODEL_TIMEOUT_SEC)
+        return model, None
+    except Exception as e:
+        logger.warning("[%s] call failed: %s — excluded this cycle", model, e)
+        return model, None
+    score = result.get("anomaly_score") if isinstance(result, dict) else None
+    return model, (None if score is None else float(score))
+
+
+async def _gather_models(calls):
+    """[(모델명, awaitable)] 을 전부 병렬 호출 → {모델명: score|None}."""
+    return dict(await asyncio.gather(*[_call_model(m, a) for m, a in calls]))
+
+
+def _ensemble_score(scores, weights):
+    """유효 모델만으로 가중 평균을 낸다 (남은 가중치 합=1 로 재정규화).
+
+    Args:
+        scores: {모델명: score|None}. None은 타임아웃·실패로 이번 사이클 제외된 모델.
+        weights: {모델명: 가중치}. 가중치 0 모델은 집계에서 빠진다(정보용 호출).
+
+    Returns:
+        (확률|None, used, excluded). 가중치 있는 모델이 전부 실패한 경우만 None.
+    """
+    weighted = [m for m, w in weights.items() if w > 0]
+    used = [m for m in weighted if scores.get(m) is not None]
+    excluded = [m for m in weighted if scores.get(m) is None]
+    total_w = sum(weights[m] for m in used)
+    if total_w <= 0:
+        return None, used, excluded
+    return sum(scores[m] * weights[m] for m in used) / total_w, used, excluded
+
+
+def _classify_risk(prob):
+    """장애 확률 → 리스크 레벨."""
+    if prob >= 0.85:
+        return "CRITICAL"
+    if prob >= 0.65:
+        return "WARNING"
+    if prob > 0.30:
+        return "NORMAL"
+    return "RECOVERY"
 
 
 @serve.deployment(num_replicas=3, max_replicas_per_node=1,
@@ -47,7 +114,7 @@ class ChronosPredictor:
 
     async def predict(self, ce_values):
         if self.pipeline is None:
-            return {"anomaly_score": 0.5, "model": "chronos"}
+            return _no_score("chronos", "model not loaded")
         try:
             import torch
             context = torch.tensor(ce_values[-4320:], dtype=torch.float32).unsqueeze(0)
@@ -56,8 +123,8 @@ class ChronosPredictor:
             peak = float(forecast[0].median(dim=0)[0].cpu().numpy().max())
             mean = float(np.mean(ce_values[-60:])) if len(ce_values) >= 60 else max(float(np.mean(ce_values)), 1e-9)
             score = min(1.0, peak / (mean + 1e-9) / 20.0)
-        except Exception:
-            score = 0.5
+        except Exception as e:
+            return _no_score("chronos", f"predict failed: {e}")
         return {"anomaly_score": score, "model": "chronos"}
 
 
@@ -81,7 +148,7 @@ class MOIRAIPredictor:
 
     async def predict(self, ce_values):
         if self.model is None:
-            return {"anomaly_score": 0.5, "model": "moirai"}
+            return _no_score("moirai", "model not loaded")
         try:
             from gluonts.dataset.pandas import PandasDataset
             ctx = pd.Series(ce_values[-512:], dtype=np.float64)
@@ -90,8 +157,8 @@ class MOIRAIPredictor:
             forecasts = list(self.model.create_predictor(batch_size=1).predict(PandasDataset({"target": ctx})))
             std = float(forecasts[0].samples.std(axis=0).mean()) if forecasts else 0
             score = min(1.0, std / 10.0)
-        except Exception:
-            score = 0.5
+        except Exception as e:
+            return _no_score("moirai", f"predict failed: {e}")
         return {"anomaly_score": score, "model": "moirai"}
 
 
@@ -111,15 +178,18 @@ class XGBoostPredictor:
             logger.warning("XGBoost dummy: %s", e)
 
     async def predict(self, features):
-        if self.model is None or not features:
-            return {"anomaly_score": 0.5, "model": "xgboost"}
+        if self.model is None:
+            return _no_score("xgboost", "model not loaded")
+        if not features:
+            # 노드 추론 경로는 노드용 학습 모델이 없어 features={} 로 호출된다.
+            # 가중치 0이라 앙상블에 영향이 없으므로 경고 없이 조용히 제외.
+            return {"anomaly_score": None, "model": "xgboost", "error": "no features"}
         try:
             cols = self.feature_names or list(features.keys())
             df = pd.DataFrame([{c: features.get(c, float("nan")) for c in cols}], columns=cols)
             prob = float(self.model.predict_proba(df)[0][1])
         except Exception as e:
-            logger.warning("XGBoost predict failed: %s", e)
-            prob = 0.5
+            return _no_score("xgboost", f"predict failed: {e}")
         return {"anomaly_score": prob, "model": "xgboost"}
 
 
@@ -165,7 +235,7 @@ class AnomalyTransformerPredictor:
 
     async def predict(self, ce_values):
         if self.at_model is None:
-            return {"anomaly_score": 0.5, "model": "anomaly_transformer"}
+            return _no_score("anomaly_transformer", "model not loaded")
         try:
             import torch
             data = np.array(ce_values[-self.win_size:], dtype=np.float32)
@@ -180,8 +250,7 @@ class AnomalyTransformerPredictor:
             score = min(1.0, self._log1p(max(rec_error, 0.0)) /
                               (self._log1p(max(self.threshold, 1e-9)) + 1e-9))
         except Exception as e:
-            logger.warning("AnomalyT predict failed: %s", e)
-            score = 0.5
+            return _no_score("anomaly_transformer", f"predict failed: {e}")
         return {"anomaly_score": score, "model": "anomaly_transformer"}
 
 
@@ -304,7 +373,9 @@ def _compute_xgb_features(ce_values):
     return feats
 
 
-@serve.deployment(num_replicas=1, ray_actor_options={"num_cpus": 0.5},
+# replica 2개: NPU 포화 시 개별 요청이 타임아웃까지 3초를 쓰므로, replica 1개면
+# 5노드 동시 요청이 Ray Serve 큐에서 직렬화되어 앙상블 전체가 느려진다.
+@serve.deployment(num_replicas=2, ray_actor_options={"num_cpus": 0.5},
                   health_check_period_s=60, health_check_timeout_s=15)
 class LLMEmbeddingAnomalyPredictor:
     """CE 시계열을 텍스트로 요약 → Qwen3-Embedding(NPU) 임베딩 → baseline 거리 → anomaly score.
@@ -359,8 +430,10 @@ class LLMEmbeddingAnomalyPredictor:
             cos = float(np.dot(emb, self._baseline) / denom)
             score = max(0.0, min(1.0, 1.0 - cos))
         except Exception as e:
-            logger.warning("LLM-embed predict fail: %s", e)
-            score = 0.5
+            # TimeoutError 는 str() 이 비어 있어 사유가 안 보인다 — 타입명을 반드시 남긴다.
+            # NPU 포화(timeout)와 실제 장애(400/연결거부)를 로그에서 구분할 수 있어야 한다.
+            detail = f"{type(e).__name__}: {e}" if str(e) else type(e).__name__
+            return _no_score("llm_embedding", f"NPU embed failed ({detail})")
         return {"anomaly_score": score, "model": "llm_embedding"}
 
 
@@ -387,11 +460,26 @@ class AnomalyEnsemble:
         }
         self.servers = ["vmgnode18", "vmgnode23", "vmgnode26", "vmgnode30"]
         self.nodes = list(SELF_NODES)
+        # 타깃별 마지막 사이클의 모델 참여 상태 (/metrics 노출용).
+        self._status = {}
+
+    def _record(self, target, target_type, used, excluded):
+        """마지막 사이클의 모델 참여 상태를 보관한다."""
+        self._status[target] = {"target_type": target_type,
+                                "used": list(used), "excluded": list(excluded)}
+
+    @staticmethod
+    def _log_participation(target, used, excluded, prob):
+        """어떤 모델이 앙상블에 참여했는지 남긴다."""
+        tail = f" (excluded: {', '.join(excluded)})" if excluded else ""
+        logger.info("ensemble %s: %d/%d models%s prob=%.4f",
+                    target, len(used), len(used) + len(excluded), tail, prob)
 
     @app.get("/health")
     async def health(self):
         return {"status": "healthy",
                 "models": list(self.weights.keys()),
+                "model_timeout_sec": MODEL_TIMEOUT_SEC,
                 "esxi_targets": self.servers,
                 "node_targets": self.nodes,
                 "platform": "k8s-ray-serve-gpu+npu"}
@@ -403,9 +491,11 @@ class AnomalyEnsemble:
             *[self._predict_single(srv) for srv in self.servers]
         )
         predictions = list(predictions)
+        # 전 모델 실패한 타깃은 risk_level 이 없다 — .get 으로 집계해야 전체가 죽지 않는다.
         return {"predictions": predictions, "total": len(predictions),
-                "warning_count": sum(1 for p in predictions if p["risk_level"] == "WARNING"),
-                "critical_count": sum(1 for p in predictions if p["risk_level"] == "CRITICAL")}
+                "warning_count": sum(1 for p in predictions if p.get("risk_level") == "WARNING"),
+                "critical_count": sum(1 for p in predictions if p.get("risk_level") == "CRITICAL"),
+                "error_count": sum(1 for p in predictions if p.get("error"))}
 
     @app.get("/predict/esxi/all")
     async def predict_esxi_all(self):
@@ -426,10 +516,12 @@ class AnomalyEnsemble:
             *[self._predict_node_single(n) for n in self.nodes]
         )
         predictions = list(predictions)
+        # 전 모델 실패한 타깃은 risk_level 이 없다 — .get 으로 집계해야 전체가 죽지 않는다.
         return {"predictions": predictions, "total": len(predictions),
                 "target_type": "node",
-                "warning_count": sum(1 for p in predictions if p["risk_level"] == "WARNING"),
-                "critical_count": sum(1 for p in predictions if p["risk_level"] == "CRITICAL")}
+                "warning_count": sum(1 for p in predictions if p.get("risk_level") == "WARNING"),
+                "critical_count": sum(1 for p in predictions if p.get("risk_level") == "CRITICAL"),
+                "error_count": sum(1 for p in predictions if p.get("error"))}
 
     @app.get("/predict/node/{node_name}")
     async def predict_node(self, node_name: str):
@@ -438,21 +530,26 @@ class AnomalyEnsemble:
     async def _predict_single(self, server_id):
         ce_values = _get_ce_values(server_id)
         xgb_features = _compute_xgb_features(ce_values)
-        results = await asyncio.gather(
-            self.chronos.predict.remote(ce_values),
-            self.moirai.predict.remote(ce_values),
-            self.xgboost.predict.remote(xgb_features),
-            self.anomaly_t.predict.remote(ce_values),
-            self.llm_embed.predict.remote(ce_values),
-        )
-        scores = {}
-        weighted_sum = 0.0
-        for r in results:
-            scores[r["model"]] = r["anomaly_score"]
-            weighted_sum += self.weights.get(r["model"], 0) * r["anomaly_score"]
-        risk = "CRITICAL" if weighted_sum >= 0.85 else "WARNING" if weighted_sum >= 0.65 else "NORMAL" if weighted_sum > 0.30 else "RECOVERY"
-        return {"server_id": server_id, "failure_probability": round(weighted_sum, 4),
-                "risk_level": risk, "model_scores": scores}
+        scores = await _gather_models([
+            ("chronos", self.chronos.predict.remote(ce_values)),
+            ("moirai", self.moirai.predict.remote(ce_values)),
+            ("xgboost", self.xgboost.predict.remote(xgb_features)),
+            ("anomaly_transformer", self.anomaly_t.predict.remote(ce_values)),
+            ("llm_embedding", self.llm_embed.predict.remote(ce_values)),
+        ])
+        prob, used, excluded = _ensemble_score(scores, self.weights)
+        self._record(server_id, "esxi", used, excluded)
+        # 점수가 나온 모델만 노출 — 소비자(self-pred-push)가 값을 그대로 메트릭으로 쓴다.
+        scored = {m: s for m, s in scores.items() if s is not None}
+        if prob is None:
+            logger.error("ensemble %s: 전 모델 실패 — 점수 산출 불가", server_id)
+            return {"server_id": server_id, "error": "all models failed",
+                    "model_scores": scored, "models_used": used,
+                    "models_excluded": excluded}
+        self._log_participation(server_id, used, excluded, prob)
+        return {"server_id": server_id, "failure_probability": round(prob, 4),
+                "risk_level": _classify_risk(prob), "model_scores": scored,
+                "models_used": used, "models_excluded": excluded}
 
     async def _predict_node_single(self, node_name):
         """노드 자원사용률 기반 추론. 첫 단계는 CPU usage 시계열을 모든
@@ -460,30 +557,44 @@ class AnomalyEnsemble:
         if node_name not in SELF_NODE_INSTANCE:
             return {"node": node_name, "error": "unknown node"}
         cpu_series = _get_node_cpu_series(node_name, 60)   # 60분, 1-min step
-        results = await asyncio.gather(
-            self.chronos.predict.remote(cpu_series),
-            self.moirai.predict.remote(cpu_series),
-            self.xgboost.predict.remote({}),               # 노드용 학습 모델 없음 — dummy
-            self.anomaly_t.predict.remote(cpu_series),
-            self.llm_embed.predict.remote(cpu_series),
-        )
-        scores = {}
-        weighted_sum = 0.0
-        for r in results:
-            scores[r["model"]] = r["anomaly_score"]
-            weighted_sum += self.weights_node.get(r["model"], 0) * r["anomaly_score"]
-        risk = ("CRITICAL" if weighted_sum >= 0.85 else
-                "WARNING"  if weighted_sum >= 0.65 else
-                "NORMAL"   if weighted_sum >  0.30 else
-                "RECOVERY")
-        return {"node": node_name, "failure_probability": round(weighted_sum, 4),
-                "risk_level": risk, "model_scores": scores,
-                "cpu_used_pct_last": round(cpu_series[-1] * 100, 2) if cpu_series else None}
+        scores = await _gather_models([
+            ("chronos", self.chronos.predict.remote(cpu_series)),
+            ("moirai", self.moirai.predict.remote(cpu_series)),
+            ("xgboost", self.xgboost.predict.remote({})),   # 노드용 학습 모델 없음 — dummy
+            ("anomaly_transformer", self.anomaly_t.predict.remote(cpu_series)),
+            ("llm_embedding", self.llm_embed.predict.remote(cpu_series)),
+        ])
+        prob, used, excluded = _ensemble_score(scores, self.weights_node)
+        self._record(node_name, "node", used, excluded)
+        scored = {m: s for m, s in scores.items() if s is not None}
+        cpu_last = round(cpu_series[-1] * 100, 2) if cpu_series else None
+        if prob is None:
+            logger.error("ensemble %s: 전 모델 실패 — 점수 산출 불가", node_name)
+            return {"node": node_name, "error": "all models failed",
+                    "model_scores": scored, "models_used": used,
+                    "models_excluded": excluded, "cpu_used_pct_last": cpu_last}
+        self._log_participation(node_name, used, excluded, prob)
+        return {"node": node_name, "failure_probability": round(prob, 4),
+                "risk_level": _classify_risk(prob), "model_scores": scored,
+                "models_used": used, "models_excluded": excluded,
+                "cpu_used_pct_last": cpu_last}
 
     @app.get("/metrics")
     async def metrics(self):
         from starlette.responses import PlainTextResponse
-        return PlainTextResponse("failure_prediction_up 1\n", media_type="text/plain")
+        lines = ["failure_prediction_up 1",
+                 f"failure_pred_model_timeout_sec {MODEL_TIMEOUT_SEC}"]
+        for target, st in sorted(self._status.items()):
+            tt = st["target_type"]
+            labels = f'target_id="{target}",target_type="{tt}"'
+            lines.append(f"failure_pred_models_used{{{labels}}} {len(st['used'])}")
+            lines.append(f"failure_pred_models_expected{{{labels}}} "
+                         f"{len(st['used']) + len(st['excluded'])}")
+            for m in st["used"]:
+                lines.append(f'failure_pred_model_ok{{{labels},model="{m}"}} 1')
+            for m in st["excluded"]:
+                lines.append(f'failure_pred_model_ok{{{labels},model="{m}"}} 0')
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/plain")
 
 
 chronos = ChronosPredictor.bind()

@@ -43,17 +43,34 @@ spec:
                   id_key = "node" if target_type == "node" else "server_id"
                   for p in preds:
                       tid = p.get(id_key, "?")
-                      score = p.get("failure_probability", 0.0)
+                      lbl = f'target_id="{tid}",target_type="{target_type}"'
+
+                      # 앙상블 참여 모델 가시화. 모델이 타임아웃으로 제외되면
+                      # models_used < models_expected 가 되어 Grafana에서 바로 보인다.
+                      used = p.get("models_used") or []
+                      excluded = p.get("models_excluded") or []
+                      if used or excluded:
+                          out.append(f'failure_pred_models_used{{{lbl}}} {len(used)}')
+                          out.append(f'failure_pred_models_expected{{{lbl}}} {len(used) + len(excluded)}')
+                          for m in used:
+                              out.append(f'failure_pred_model_ok{{{lbl},model="{m}"}} 1')
+                          for m in excluded:
+                              out.append(f'failure_pred_model_ok{{{lbl},model="{m}"}} 0')
+
+                      # 전 모델 실패 시 점수가 없다 — 가짜 0 을 밀어넣지 않고 건너뛴다.
+                      if p.get("error") or p.get("failure_probability") is None:
+                          log.warning("target %s has no score: %s", tid, p.get("error"))
+                          continue
+
+                      score = p["failure_probability"]
                       risk  = RISK_LEVEL.get(p.get("risk_level", "NORMAL"), 1)
-                      out.append(
-                          f'failure_pred_score{{target_id="{tid}",target_type="{target_type}"}} {score}'
-                      )
-                      out.append(
-                          f'failure_pred_risk_level{{target_id="{tid}",target_type="{target_type}"}} {risk}'
-                      )
+                      out.append(f'failure_pred_score{{{lbl}}} {score}')
+                      out.append(f'failure_pred_risk_level{{{lbl}}} {risk}')
                       for m, s in (p.get("model_scores") or {}).items():
+                          if s is None:   # 제외된 모델은 값이 없으므로 메트릭도 내지 않는다
+                              continue
                           out.append(
-                              f'failure_pred_model_score{{target_id="{tid}",target_type="{target_type}",model="{m}"}} {s}'
+                              f'failure_pred_model_score{{{lbl},model="{m}"}} {s}'
                           )
                   return out
 

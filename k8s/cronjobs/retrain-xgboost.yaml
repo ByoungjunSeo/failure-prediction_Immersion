@@ -1,3 +1,27 @@
+##
+## XGBoost 재학습 CronJob — 2026-11-16 부터 suspend 상태입니다.
+##
+## ── 왜 멈췄는가 ──────────────────────────────────────────────
+## 이 Job 은 ESXi 레거시 서버(vmgnode18/23/26/30)의 시뮬레이터 데이터를
+## VictoriaMetrics 에서 읽어 학습합니다. 그런데 그 데이터를 생산하던
+## ce-simulator / esxi-* CronJob 이 2026-05-13 부터 영구 suspend 라서
+## VictoriaMetrics 에 vmgnode* 시리즈가 0개입니다.
+##
+##   RuntimeError: 시뮬레이터에서 샘플을 가져오지 못했습니다.
+##   (retrain_xgboost.py:203)
+##
+## 즉 매일 02:00 에 실행되어 매일 실패하고 경보만 남기는 구조였습니다.
+## status.lastSuccessfulTime 이 비어 있습니다 — 성공한 적이 없습니다.
+##
+## ── 재개 조건 ────────────────────────────────────────────────
+## **액침 클러스터 실데이터(node1~5)로 학습 입력을 전환한 뒤 재개하십시오.**
+## 모델 입력 스펙 변경이 필요하므로 별도 과제입니다. CronJob 오브젝트는
+## 일부러 삭제하지 않고 suspend 로만 두었습니다 (RBAC·설정 보존).
+##
+## 재개:
+##   kubectl -n failure-prediction patch cronjob retrain-xgboost \
+##     --type merge -p '{"spec":{"suspend":false}}'
+##
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -38,6 +62,9 @@ metadata:
   name: retrain-xgboost
   namespace: failure-prediction
 spec:
+  # 2026-11-16: 파일 상단의 "왜 멈췄는가" 참조. 실가동과 일치시켜 두었으므로
+  # apply 가 의도치 않게 재개시키지 않습니다. 재개는 위 조건 충족 후 명시적으로.
+  suspend: true
   schedule: "0 2 * * *"
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 3
@@ -50,7 +77,10 @@ spec:
           restartPolicy: OnFailure
           containers:
           - name: trainer
-            image: 10.100.230.6:5000/failure-pred:cpu-latest
+            # 2026-11-16: 저장소가 없어진 레지스트리(10.100.230.6:5000)를 가리키고
+            # 있었다. 실가동은 아래 값이었으므로 apply 하면 동작 중인 설정이
+            # 깨졌다. 실가동 값으로 맞춘 것이다 — 임의로 바꾸지 말 것.
+            image: 10.100.230.130:5000/failure-pred:gpu-latest
             imagePullPolicy: IfNotPresent
             resources:
               requests:

@@ -33,6 +33,52 @@ spec:
       annotations:
         summary: "self-pred-push Job 실패 ({{ $labels.job_name }})"
 
+  # ── 유효 GPU 집계 (recording rules) ───────────────────────────────────
+  #
+  # 2026-11-16 추가. node2 GPU 가 2026-10-30 에 버스에서 탈락(XID 79)한 뒤
+  # DCGM 이 탈락 직전 값(util 76% / 126.9W / 84C)을 17일간 그대로 계속
+  # 보고했습니다. 그 유령값이 sum() 에 섞여 PUE 전력이 +126.9W 과대계상
+  # 되었습니다 — 이 시스템의 존재 목적인 전력 측정 자체가 오염된 것입니다.
+  #
+  # 패널마다 제외 조건을 복붙하면 반드시 빠뜨리는 곳이 생기므로,
+  # "유효 GPU" 정의를 여기 한 곳에 두고 모든 소비자가 이것을 참조합니다.
+  #
+  # ── 래치 판별 근거 ───────────────────────────────────────────────────
+  # 죽은 GPU 는 전력이 "완전히" 불변입니다. 살아있는 GPU 는 유휴여도
+  # 계측 노이즈가 있습니다 (2026-11-16 실측, 전력 stddev):
+  #     node2(사망)  30m=0        2h=0        6h=0
+  #     node1(유휴)  30m=0.107    2h=0.125    6h=0.127
+  #     node3(가동)  30m=3.64     2h=3.36     6h=30.4
+  #     node4(가동)  30m=5.89     2h=6.63     6h=59.9
+  # 따라서 stddev == 0 은 래치의 충분조건입니다. util 은 유휴 시 0 고정이
+  # 정상이라 판별에 쓸 수 없고, 반드시 전력을 기준으로 해야 합니다.
+  #
+  # 자가 치유: GPU 가 복구되면 stddev 가 즉시 0 을 벗어나 자동 재편입됩니다.
+  # 노드 이름을 하드코딩하지 않는 이유입니다.
+  - name: failure-pred-gpu-valid
+    interval: 1m
+    rules:
+    # 래치된(= 죽은) GPU. 0 이면 전원 정상.
+    - record: pue:gpu_latched:count
+      expr: count(stddev_over_time(DCGM_FI_DEV_POWER_USAGE[30m]) == 0) or vector(0)
+
+    # ★ 패널·CSV·리포트는 전부 아래 두 개를 쓸 것. sum(DCGM_...) 직접 사용 금지.
+    - record: pue:gpu_power_watts:valid
+      expr: |
+        sum(DCGM_FI_DEV_POWER_USAGE
+            unless on(Hostname, gpu)
+            (stddev_over_time(DCGM_FI_DEV_POWER_USAGE[30m]) == 0))
+
+    - record: pue:gpu_util_percent:valid
+      expr: |
+        sum(DCGM_FI_DEV_GPU_UTIL
+            unless on(Hostname, gpu)
+            (stddev_over_time(DCGM_FI_DEV_POWER_USAGE[30m]) == 0))
+
+    # 보정 전 원값 — 과거 데이터와의 비교·검증용으로 함께 남깁니다.
+    - record: pue:gpu_power_watts:raw
+      expr: sum(DCGM_FI_DEV_POWER_USAGE)
+
   # ── GPU 하드웨어 ──────────────────────────────────────────────────────
   - name: failure-pred-gpu
     interval: 1m
