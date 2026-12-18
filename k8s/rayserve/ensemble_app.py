@@ -446,10 +446,13 @@ class AnomalyEnsemble:
         self.xgboost = xgboost
         self.anomaly_t = anomaly_t
         self.llm_embed = llm_embed
-        # ESXi 추론 — 기존 4 predictor 가중치 (llm_embedding은 Phase A 로깅만).
+        # ESXi 추론 — 4 predictor 가중치. 합계 1.00.
+        # llm_embedding: 0.0 항목은 2026-12-18 제거했다. 가중치 0 모델은
+        # _ensemble_score 에서 used/excluded 양쪽 어디에도 들어가지 않으므로
+        # 집계에 아무 영향이 없으면서 NPU 만 점유하는 설정이었다.
         self.weights = {
             "chronos": 0.25, "moirai": 0.15, "xgboost": 0.35,
-            "anomaly_transformer": 0.25, "llm_embedding": 0.0,
+            "anomaly_transformer": 0.25,
         }
         # 노드 self-monitoring 가중치 — XGBoost는 노드용 학습 모델 없어 0 (dummy).
         # 시계열 predictor들에 가중치 재배분, llm_embedding 검증 가중치 부여 시작.
@@ -535,7 +538,10 @@ class AnomalyEnsemble:
             ("moirai", self.moirai.predict.remote(ce_values)),
             ("xgboost", self.xgboost.predict.remote(xgb_features)),
             ("anomaly_transformer", self.anomaly_t.predict.remote(ce_values)),
-            ("llm_embedding", self.llm_embed.predict.remote(ce_values)),
+            # llm_embedding 호출 제거 (2026-12-18). 가중치 0 이라 집계에는 들어가지
+            # 않으면서 사이클마다 NPU 임베딩 요청 4건(서버당 1건)을 점유했다.
+            # npu-embed 가 단일 파드 + 동시성 상한 없음이라 노드 경로(가중치 0.15)가
+            # 이 4건에 밀렸다. 사이클당 임베딩 요청 9건 → 5건.
         ])
         prob, used, excluded = _ensemble_score(scores, self.weights)
         self._record(server_id, "esxi", used, excluded)
