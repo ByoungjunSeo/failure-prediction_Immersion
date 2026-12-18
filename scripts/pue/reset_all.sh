@@ -72,57 +72,43 @@ else
 fi
 
 # ── Step 4. Registry ─────────────────────────────────────────
+#
+# 2026-10-25: registry 를 bare Pod → DaemonSet 으로 전환했습니다.
+#   drain --force 가 bare Pod 을 삭제하고 아무것도 재생성하지 않아
+#   두 번 사고가 났습니다 (10-02 칠러 재가동, 10-15 node1 cold cycle).
+#   DaemonSet 은 drain --ignore-daemonsets 가 evict 대상에서 제외합니다.
+#
+# 정의는 저장소의 k8s/infra/registry.yaml 하나로 단일화했습니다.
+# (이전에는 이 스크립트에 heredoc 으로 임베드돼 있어 정의가 둘로 갈렸습니다)
 echo ""
 info "[4/10] 로컬 레지스트리 확인"
-REG_STATUS=$(ssh_master "kubectl -n $NS get pod registry --no-headers 2>/dev/null | awk '{print \$3}'" || echo "NotFound")
-if [ "$REG_STATUS" != "Running" ]; then
-  warn "Registry 비정상 ($REG_STATUS)"
-  echo -n "  Registry pod 재생성하시겠습니까? (yes/no): "
+REG_READY=$(ssh_master "kubectl -n $NS get daemonset registry -o jsonpath='{.status.numberReady}' 2>/dev/null" || echo "")
+if [ "${REG_READY:-0}" != "1" ]; then
+  warn "Registry DaemonSet 비정상 (numberReady=${REG_READY:-없음})"
+  ssh_master "kubectl -n $NS get daemonset,pod -l app=registry --no-headers 2>&1" || true
+  echo -n "  Registry DaemonSet 을 재적용하시겠습니까? (yes/no): "
   read -r CONFIRM || CONFIRM=""
   if [ "$CONFIRM" = "yes" ]; then
-    ssh_master "kubectl -n $NS delete pod registry --ignore-not-found=true" || true
-    sleep 5
-    ssh_master "cat <<'REGEOF' | kubectl apply -f -
-apiVersion: v1
-kind: Pod
-metadata:
-  name: registry
-  namespace: failure-prediction
-  labels:
-    app: registry
-spec:
-  nodeSelector:
-    node-role.kubernetes.io/control-plane: \"\"
-  tolerations:
-  - key: node-role.kubernetes.io/control-plane
-    operator: Exists
-    effect: NoSchedule
-  containers:
-  - name: registry
-    image: registry:2
-    ports:
-    - containerPort: 5000
-      hostPort: 5000
-    volumeMounts:
-    - name: registry-data
-      mountPath: /var/lib/registry
-    resources:
-      requests:
-        cpu: \"100m\"
-        memory: \"128Mi\"
-  volumes:
-  - name: registry-data
-    hostPath:
-      path: /home/registry
-      type: DirectoryOrCreate
-  restartPolicy: Always
-REGEOF"
-    sleep 10
-    info "Registry 재생성 완료"
-    ssh_master "kubectl -n $NS get pod registry"
+    # 구 bare Pod 이 남아 hostPort 5000 을 잡고 있으면 DaemonSet Pod 이 못 뜹니다.
+    ssh_master "kubectl -n $NS get pod registry -o jsonpath='{.metadata.ownerReferences}' 2>/dev/null | grep -q DaemonSet || kubectl -n $NS delete pod registry --ignore-not-found=true" || true
+    ssh_master "kubectl apply -f $REGISTRY_YAML" || {
+      error "적용 실패 — $REGISTRY_YAML 이 master 에 있는지 확인하세요"
+      error "  저장소 경로: k8s/infra/registry.yaml"
+    }
+    ssh_master "kubectl -n $NS rollout status daemonset/registry --timeout=120s" || true
+    info "Registry 재적용 완료"
   fi
 else
-  info "Registry Running"
+  info "Registry DaemonSet Ready (1/1)"
+fi
+
+# 서빙 실검증 — Pod 이 Running 이어도 빈 레지스트리면 의미가 없습니다
+REG_TAGS=$(ssh_master "curl -s --max-time 10 http://localhost:5000/v2/failure-pred/tags/list 2>/dev/null" || echo "")
+if echo "$REG_TAGS" | grep -q "gpu-latest"; then
+  info "Registry 서빙 정상 (gpu-latest 확인)"
+else
+  warn "Registry 가 gpu-latest 를 서빙하지 않습니다: ${REG_TAGS:-응답없음}"
+  warn "  hostPath /home/registry 에 이미지 데이터가 있는지 확인하세요"
 fi
 
 # ── Step 5. Ray cluster ──────────────────────────────────────

@@ -11,6 +11,11 @@ set -euo pipefail
 NS="failure-prediction"
 MASTER_HOST="${PUE_MASTER_HOST:-newcluster-master}"
 
+# master(node1) 상의 저장소 경로. registry 정의는 k8s/infra/registry.yaml 하나로
+# 단일화되어 있으므로, 스크립트가 heredoc 으로 중복 정의하지 않습니다.
+REPO_ON_MASTER="${REPO_ON_MASTER:-/home/mlcommons/failure_prediction}"
+REGISTRY_YAML="${REGISTRY_YAML:-$REPO_ON_MASTER/k8s/infra/registry.yaml}"
+
 # ── Logging ──────────────────────────────────────────────────
 _ts() { date "+%H:%M:%S"; }
 info()  { echo "$(_ts) [INFO]  $*"; }
