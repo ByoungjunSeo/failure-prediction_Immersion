@@ -87,8 +87,10 @@ NPU는 furiosa-llm 프레임워크를 통해 OpenAI 호환 `/v1/embeddings` API�
 ### 관리 워크스테이션에서 접속
 
 ```bash
-# 워크스테이션: 10.100.250.103, 계정: mlcommons
-# 프로젝트 디렉토리: /mlcommons_cm/failure_prediction
+# 관리 서버: 10.100.250.103 (액침탱크 밖, 서버실 망), 계정: mlcommons, 홈: /home/mlcommons
+# 프로젝트 디렉토리(node1): /home/mlcommons/failure_prediction
+#   ※ 과거 문서에 있던 /mlcommons_cm/failure_prediction 은 존재하지 않는 경로입니다
+#      (2026-09-30 확인 — 심볼릭 링크도 마운트도 아님). 위 경로를 쓰세요.
 
 # K8s master 접속
 ssh newcluster-master   # → root@10.100.230.130
