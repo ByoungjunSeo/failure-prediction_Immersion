@@ -1,0 +1,21 @@
+# 액침탱크 노드 인벤토리 — 예시 파일
+#
+# 실제 사용 시 이 파일을 nodes.conf 로 복사하고 BMC IP 를 채웁니다.
+#   cp nodes.conf.example nodes.conf
+#
+# nodes.conf 는 BMC IP 를 담으므로 .gitignore 로 제외되어 있습니다.
+# 이 예시 파일만 저장소에 커밋됩니다.
+#
+# 형식:  <노드명>  <노드IP>  <BMC IP>  <액침탱크 여부: yes|no>
+#
+# 액침탱크 여부 근거: docs_immersion/01_system_overview.md,
+#   02_cluster_nodes.md, README.md — 5노드 전부 탱크 내부.
+#
+# BMC IP 를 채운 뒤 반드시 아래로 검증하세요 (전원 조작 없음):
+#   source ~/.ipmi_creds && ./verify_power.sh
+
+node1  10.100.230.130  <BMC_IP>  yes
+node2  10.100.230.131  <BMC_IP>  yes
+node3  10.100.230.132  <BMC_IP>  yes
+node4  10.100.230.133  <BMC_IP>  yes
+node5  10.100.230.134  <BMC_IP>  yes
