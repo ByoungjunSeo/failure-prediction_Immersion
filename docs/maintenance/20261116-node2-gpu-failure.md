@@ -147,7 +147,8 @@ HTTP 200 을 반환했지만 응답시간이 3.1s ↔ 4.1s 로 흔들렸습니�
 개별 카드 불량이 아니라 보드/슬롯/액침 환경 요인을 의심할 근거입니다.
 node3 가 추가로 고장나면 GPU 가 1대만 남습니다.
 
-복구 절차는 [node1 사례](../../MEMORY.md) 와 동일합니다 — 일반 reboot 으로는
+복구 절차는 node1 사례와 동일합니다 (실행 절차: [node2-cold-cycle-checklist.md](node2-cold-cycle-checklist.md),
+스크립트: `scripts/maintenance/recover_gpu_node.sh`) — 일반 reboot 으로는
 복구되지 않고, IPMI 전원 차단 후 **60초 이상 커패시터 방전**이 필요합니다.
 node2 BMC: `10.100.231.131`.
 

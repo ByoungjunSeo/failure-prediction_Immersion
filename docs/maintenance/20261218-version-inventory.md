@@ -173,13 +173,27 @@ docstring: "NPU load generator — continuous embedding requests for PUE measure
 
 ### ★ 요청량 비교 — NPU 부하의 대부분은 부하 발생기입니다
 
-| 출처 | 요청 빈도 | 분당 |
+> ★ **2026-12-18 정정.** 최초 기술은 `INTERVAL_SEC=0.4` → **150 req/min (94%)**
+> 였습니다. **틀렸습니다.** 발생기 루프가 **blocking 순차**(요청 1건 완료 후
+> `sleep(interval)`)이므로 실제 속도는 `1/INTERVAL` 이 아니라
+> **`1/(지연 + INTERVAL)`** 입니다. 단일 요청 실측 0.80초를 넣으면:
+
+| 출처 | 산정 근거 | 분당 |
 |---|---|---|
-| **npu-load-generator** | `INTERVAL_SEC=0.4` → 2.5 req/s | ★ **약 150 req/min** |
+| **npu-load-generator** | 1 ÷ (0.80 + 0.40) = 0.83 req/s | ★ **약 50 req/min** |
 | 장애예측 앙상블 (`self-pred-push`, `* * * * *`) | 노드 5 + ESXi 4 = 9 req/cycle | 약 **9 req/min** |
 
-→ **NPU 요청의 약 94% 가 PUE 측정용 부하 발생기에서 나옵니다.**
-(설정값 기준 산정. 실제 요청 수 계측값은 **미확인** — `npu-embed` 측 요청 카운터 메트릭 없음)
+→ **NPU 요청의 약 85% 가 PUE 측정용 부하 발생기에서 나옵니다** (50 ÷ 59).
+"대부분" 이라는 판정 자체는 유지됩니다.
+
+(전부 **설정값·실측 지연 기준 산정값**입니다. `npu-embed` 측 요청 카운터 메트릭이
+없어 **실측은 미확인**입니다. 재가동 후
+`scripts/maintenance/measure_npu_embed.sh queue` 가 발생기 자신의 로그에서
+실측하므로 그 값으로 대체하십시오.)
+
+> 추가로, 발생기에는 자기 억제가 있습니다 (`THROTTLE_LATENCY_SEC=5.0` → interval 을
+> 1.5배씩 최대 2.0초까지). 단일 요청이 5초를 넘으면 발동하므로, 실증 기간 중
+> 혼잡 구간에서는 **50 req/min 보다 낮았을 수 있습니다.**
 
 ### "NPU 열원 = 추론" 판정에 대한 영향
 
