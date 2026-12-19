@@ -538,10 +538,12 @@ class AnomalyEnsemble:
             ("moirai", self.moirai.predict.remote(ce_values)),
             ("xgboost", self.xgboost.predict.remote(xgb_features)),
             ("anomaly_transformer", self.anomaly_t.predict.remote(ce_values)),
-            # llm_embedding 호출 제거 (2026-12-18). 가중치 0 이라 집계에는 들어가지
-            # 않으면서 사이클마다 NPU 임베딩 요청 4건(서버당 1건)을 점유했다.
-            # npu-embed 가 단일 파드 + 동시성 상한 없음이라 노드 경로(가중치 0.15)가
-            # 이 4건에 밀렸다. 사이클당 임베딩 요청 9건 → 5건.
+            # llm_embedding 호출 제거 (2026-12-18). 가중치 0 이라 _ensemble_score 의
+            # used/excluded 어디에도 들어가지 않으므로 점수에 기여가 없었다.
+            # ★ 단, NPU 용량에는 영향이 없다 — self-pred-push 가 /predict/esxi/all 을
+            #   2026-05-18 부터 호출하지 않으므로 이 경로 자체가 실행된 적이 없다
+            #   (target_type="esxi" 계열이 VictoriaMetrics 에 존재하지 않음).
+            #   죽은 코드 제거이지 용량 개선이 아니다.
         ])
         prob, used, excluded = _ensemble_score(scores, self.weights)
         self._record(server_id, "esxi", used, excluded)

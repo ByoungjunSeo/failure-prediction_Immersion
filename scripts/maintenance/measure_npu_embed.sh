@@ -6,8 +6,10 @@
 # 측정 3  model_ok 가용률 (24시간)   → modelok
 #
 # ★ 판정 기준은 측정 전에 고정되어 있습니다 (측정 후에 정하면 결과에 맞춰 움직입니다):
-#     발생기 ON 상태 동시 5건 중 3건 이상이 3초 이내 → 조치 1 로 개선됨
+#     발생기 ON 상태 동시 5건 중 3건 이상이 3초 이내 → 개선됨
 #                                  2건 이하          → 구조적 한계
+#   ★ 사전 등록 예측(13절): 2건 = 구조적 한계.
+#     ESXi 경로는 호출된 적이 없으므로 조치 1 의 효과는 0 입니다(12절).
 #   근거: docs/maintenance/20261218-xgboost-nonoperation.md §11
 #
 # ★ 발생기 ON/OFF 를 반드시 함께 기록합니다. 2026-12-18 측정은 OFF 조건이었고,
@@ -119,7 +121,8 @@ measure_latency() {
   stats "순차 20회" < "$tmp"
   rm -f "$tmp"
 
-  # 동시 5건 / 9건 — 사이클당 임베딩 요청 수 (조치 1 적용 후 / 전)
+  # 동시 5건 = 실제 사이클 (self-pred-push 또는 watchdog 1회 버스트)
+  # 동시 9건 = 두 버스트가 겹칠 때에 가까운 조건
   local c
   for c in 5 9; do
     tmp=$(mktemp)
@@ -139,7 +142,7 @@ import sys
 ok = [float(l.split()[1]) for l in open(sys.argv[1]) if l.split()[0] == "200"]
 within = sum(1 for x in ok if x <= 3.0)
 print(f"  ★ 판정 (발생기 ON, 동시 5건): 3초 이내 {within}/5 건")
-print("     → 조치 1 로 개선됨 (기준: 3건 이상)" if within >= 3
+print("     → 개선됨 (기준: 3건 이상) — 단 조치 1 의 효과는 아닙니다(12절)" if within >= 3
       else "     → 구조적 한계 (기준: 2건 이하)")
 print("       구조적 한계 시 검토 3안: ㄱ 발생기 INTERVAL_SEC 상향(PUE 측정과 상충) /")
 print("       ㄴ 요청 우선순위 분리 / ㄷ 앙상블 호출 주기 조정")

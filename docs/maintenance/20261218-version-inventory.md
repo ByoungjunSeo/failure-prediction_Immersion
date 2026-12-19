@@ -181,9 +181,15 @@ docstring: "NPU load generator — continuous embedding requests for PUE measure
 | 출처 | 산정 근거 | 분당 |
 |---|---|---|
 | **npu-load-generator** | 1 ÷ (0.80 + 0.40) = 0.83 req/s | ★ **약 50 req/min** |
-| 장애예측 앙상블 (`self-pred-push`, `* * * * *`) | 노드 5 + ESXi 4 = 9 req/cycle | 약 **9 req/min** |
+| 장애예측 앙상블 — `self-pred-push` (`* * * * *`) | 노드 5 (ESXi 는 호출 안 함) | 약 **5 req/min** |
+| 장애예측 앙상블 — ★ `inference-watchdog` (`CHECK_INTERVAL=30`) | 노드 5 × 2회/분 | 약 **10 req/min** |
 
-→ **NPU 요청의 약 85% 가 PUE 측정용 부하 발생기에서 나옵니다** (50 ÷ 59).
+→ **NPU 요청의 약 77% 가 PUE 측정용 부하 발생기에서 나옵니다** (50 ÷ 65).
+
+> ★ 2026-12-19 재정정: 앙상블 측을 9 req/min 으로 적었으나 틀렸습니다.
+> `self-pred-push` 는 ESXi 경로를 호출하지 않으므로 5건이고, 대신
+> `inference-watchdog` 가 30초마다 `/predict/node/all` 을 쳐서 10건을 더합니다.
+> 합계 **15 req/min**. 근거: `20261218-xgboost-nonoperation.md` 12절.
 "대부분" 이라는 판정 자체는 유지됩니다.
 
 (전부 **설정값·실측 지연 기준 산정값**입니다. `npu-embed` 측 요청 카운터 메트릭이

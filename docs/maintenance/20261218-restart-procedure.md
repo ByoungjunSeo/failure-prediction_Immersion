@@ -23,7 +23,7 @@
 | Ray | `gpu-workers` **0** / `cpu-workers` 1 / head 1 (node1) |
 | Ray Serve | `ensemble` 배포돼 있으나 **UNHEALTHY** (GPU 3종 STARTING) |
 | Longhorn | 6볼륨 중 **3 degraded** (node2·3·4 부재가 원인 — 정상 상태 아님이 **정상**) / 전 노드 `allowScheduling=true`, `evictionRequested=false` |
-| 열 감시 | **`scripts/maintenance/thermal_guard.sh` 가동 중** (2026-12-19 00:10 UTC 교체, 만료 2027-03-31). 노드별 사다리 + 정지값 탐지 포함 |
+| 열 감시 | **`scripts/maintenance/thermal_guard.sh` 가동 중** (2026-12-19 00:10 UTC 교체, 만료 2027-03-31). 노드별 사다리 + BMC 센서 래치 탐지 포함 |
 | node1 온도 | CPU 53~59 °C / 냉각수 대리 **35 °C** — 평형 유지 |
 
 ### ★ 미해결로 남겨둘 것 (재가동과 무관, 혼동 방지용)
@@ -70,7 +70,7 @@
 > 11/30 에는 **자동 조치가 작동해서 막았습니다.** 공지는 자동 조치의 대체재가
 > 아니라 **중복 조치를 막기 위한 것**입니다.
 
-### C-1-d. ★ BMC 센서 정지 점검 (유형 12 — 2026-12-18 신규)
+### C-1-d. ★ BMC 센서 래치 점검 (유형 1 센서 판본 — 2026-12-18 등록)
 
 기동 **전후로 각각** 수행합니다.
 
@@ -78,7 +78,9 @@
 # 각 노드에 대해
 ipmitool ... chassis power status          # 전원 상태를 먼저 확인
 ipmitool ... sdr | grep -E 'CPU[01]_(TEMP|DTS)|DIMMG[0-3]_TEMP'
-# 90초 후 재조회하여 값이 "완전히 동일" 하면 정지값 의심
+# 90초 후 재조회하여 값이 "완전히 동일" 하면 래치 의심
+#   ★ BMC 로 읽는 값에만 해당합니다. coretemp 는 평형 상태에서
+#     정수값이 수십 분 불변인 것이 정상입니다.
 ```
 
 | | 확인 | 정상 |
@@ -88,21 +90,24 @@ ipmitool ... sdr | grep -E 'CPU[01]_(TEMP|DTS)|DIMMG[0-3]_TEMP'
 | □ | CPU 온도가 DIMM·냉각수와 **물리적으로 모순되지 않는지** | 무부하 CPU 는 냉각수에 수렴 |
 
 > ★ **node3 는 현재 전원 OFF 인데 CPU 64/75 °C, DIMM 34/35 °C 를 `ok` 로 보고합니다**
-> (90초 2회 표본 비트 단위 동일 = 정지값 확정). node2·node4 는 `no reading` 입니다.
+> (90초 2회 표본 비트 단위 동일 = 래치 확정). node2·node4 는 `no reading` 입니다.
 > **node3 기동 후 이 값이 살아나는지 반드시 확인하십시오.** 정지된 채로 올라오면
 > node3 의 BMC 온도는 **감시에 쓸 수 없습니다.**
 
-### C-1-e. 열 감시 스크립트 보강 (★ 기동 전에 반영)
+### C-1-e. 열 감시 스크립트 — ★ **반영 완료** (2026-12-19)
 
-현재 `cpu_bmc()` 경로에 **전원 상태 확인과 정지값 탐지가 없습니다.**
-node4 는 `coretemp` 가 없어 BMC 로만 CPU 온도를 읽으므로, node4 의 BMC 가 node3 와
-같은 동작을 하면 **정지한 안전값을 영원히 읽습니다.**
+`scripts/maintenance/thermal_guard.sh` 에 반영했습니다.
 
-| | 반영할 것 |
-|---|---|
-| □ | BMC 온도 채택 전 `chassis power status == on` 확인 |
-| □ | 동일값 N회 연속(권장 5회 = 10분) 시 **경보 + 해당 노드를 "온도 미상" 으로 전환** |
-| □ | "온도 미상" 은 안전측으로 처리 — **부하 상승 금지** |
+| | 반영된 것 | 상태 |
+|---|---|---|
+| ☑ | BMC 온도 채택 전 `chassis power status == on` 확인 | 완료 (판본 가 대응) |
+| ☑ | 연속 표본 30분 불변 시 **경보 + "온도 미상" 전환 + 부하 상승 금지** | 완료 (판본 나 대응) |
+| ☑ | 적용 범위를 **BMC 계열(`BMC_SRC`)로 한정** | 완료 — `coretemp` 는 래치 기구가 없습니다 |
+| ☑ | 1차 데이터 무필터 기록 + `bmc_latched_n`·`bmc_latched` 별도 열 | 완료 (2026-11-27 합의) |
+
+> ★ 첫 구현에서 전 노드에 적용하고 창을 10분으로 두어 **node1·node5 를 래치로
+> 오판**했고, 1차 데이터를 `nan` 으로 덮어썼습니다. 셋 다 수정했습니다.
+> 상세: [failure-types.md](failure-types.md) 유형 1 자가 실패 기록.
 
 ---
 
@@ -114,7 +119,7 @@ PUE 부하는 **C-5 에서 마지막**에 겁니다.
 | 단계 | 대상 | 간격 | 각 단계 확인 항목 |
 |---|---|---|---|
 | C-2-1 | **node2** 전원 투입 | — | SSH 응답 · `kubectl get node node2` Ready · `coretemp` 읽힘 · CPU 온도가 냉각수+25 °C 이내 |
-| C-2-2 | **node3** 전원 투입 | node2 Ready 후 즉시 | 위와 동일 **+ ★ BMC 정지값 해소 확인 (C-1-d)** |
+| C-2-2 | **node3** 전원 투입 | node2 Ready 후 즉시 | 위와 동일 **+ ★ BMC 래치 해소 확인 (C-1-d)** |
 | C-2-3 | **30분 대기** | — | 두 노드 CPU 온도 평탄 · 냉각수 대리 상승폭 **+3 °C 이내** |
 | C-2-4 | **node4** 전원 투입 | 30분 경과 후 | Ready · **BMC CPU 온도 읽힘** (`k10temp` 미적재 확인) · 2회 표본 변동 확인 |
 | C-2-5 | **30분 대기** | — | 냉각수 대리 상승폭 **+3 °C 이내** · node4 CPU < 85 °C |
@@ -128,7 +133,7 @@ PUE 부하는 **C-5 에서 마지막**에 겁니다.
 | 냉각수 대리지표가 **한 단계에서 +3 °C 초과 상승** | 다음 노드를 올리지 말고 **30분 추가 관측** |
 | 냉각수 대리지표 **40 °C 초과** | **기동 중단**. 올린 노드를 역순으로 내립니다 |
 | 어느 노드든 CPU **82 °C 도달** (node4 는 89) | **기동 중단** |
-| BMC 온도가 정지값으로 판정됨 | 그 노드는 **부하 대상에서 제외**, 기동은 계속 가능 |
+| BMC 온도가 래치로 판정됨 | 그 노드는 **부하 대상에서 제외**, 기동은 계속 가능 |
 | `coretemp` 미적재 (node4 외) | 그 노드 **부하 금지** — 온도 감시 불가 |
 
 ---
@@ -159,7 +164,7 @@ Intel 계열의 **Tjmax = 90 °C** 가 확인되었습니다. 85/88 은 Tjmax �
 | (참조) 벤더 임계 | non-critical **95** / critical **98** | 2026-12-10 에 **98 °C 에서 7시간 23분** |
 
 판정값: `CPU0_TEMP` / `CPU1_TEMP` 중 **최대값 + 1 °C 보정**.
-**★ 전원 상태 확인과 정지값 탐지를 통과한 값만 씁니다 (C-1-d).**
+**★ 전원 상태 확인과 래치 탐지를 통과한 값만 씁니다 (C-1-d).**
 
 > node4 를 GPU 60 °C 대리지표로 보호하려던 기존 설계는 **작동하지 않습니다.**
 > 12-10 당시 CPU 가 98 °C 인 동안 GPU 는 64 °C 였습니다 — 대리지표는 발동하지
@@ -200,7 +205,7 @@ Intel 계열의 **Tjmax = 90 °C** 가 확인되었습니다. 85/88 은 Tjmax �
 | C-4-1 | Longhorn 볼륨 **6개 전부 `healthy`** 대기 | degraded 가 남아 있으면 **다음으로 가지 않습니다** |
 | C-4-2 | `npu-embed` replicas 0→1 | Ready 까지 **약 6분 23초** (artifact 7.5 GiB). 조급하게 재시작하지 마십시오 |
 | C-4-3 | Ray `gpu-workers` replicas 0→3 | node2·3·4 에 1개씩 |
-| C-4-4 | `serve-deployer` CronJob **suspend 해제** | ★ 이때 **커밋 `73cf7f5` 의 ESXi `llm_embedding` 호출 제거가 반영**됩니다 |
+| C-4-4 | `serve-deployer` CronJob **suspend 해제** | 커밋 `73cf7f5` 가 반영됩니다. ★ **동작 변화는 없습니다** — ESXi 경로는 호출된 적이 없습니다 (근거 문서 12절) |
 | C-4-5 | `serve status` **전 deployment HEALTHY** | Chronos·MOIRAI·AnomalyTransformer 가 STARTING 에서 벗어나야 함 |
 | C-4-6 | `self-pred-push` suspend 해제 | `failure_pred_score` 5계열 생성 확인 |
 | C-4-7 | ★ **C-2 측정군 실행** (`scripts/maintenance/measure_npu_embed.sh`) | **부하 발생기 OFF 기준선** 확보 |
@@ -238,7 +243,7 @@ kubectl -n failure-prediction scale deploy pue-gpu-load --replicas=1
 | 단계 | 작업 | 확인 |
 |---|---|---|
 | C-6-1 | `npu-load-generator` replicas 0→1 | `INTERVAL_SEC` **현행 0.4 유지** (상향 금지 — PUE 측정 부하와 상충) |
-| C-6-2 | ★ **C-2 측정군 재실행 (발생기 ON)** | 동시 5건 중 **3건 이상 3초 이내 → 조치 1 개선 확인 / 2건 이하 → 구조적 한계** |
+| C-6-2 | ★ **C-2 측정군 재실행 (발생기 ON)** | 동시 5건 중 **3건 이상 3초 이내 / 2건 이하 → 구조적 한계**. ★ 사전 등록 예측은 **2건(구조적 한계)** 입니다 — 근거 문서 13절 |
 | C-6-3 | `npu-embed` 큐 지연 추이 | `THROTTLE_LATENCY_SEC=5.0` 의 실제 억제 진입 수준 |
 | C-6-4 | **24시간 이상 연속 관측** | node1~node5 `model_ok` 가용률 비교 |
 | C-6-5 | 나머지 CronJob suspend 해제 판단 | `ce-simulator`·`esxi-*`·`retrain-xgboost` 는 **계속 suspend 권장** |
@@ -274,8 +279,9 @@ ipmitool ... chassis power status       # off 확인 후에만 다음 노드
 
 1. **자동 조치를 끄지 마십시오.** 11/30 에 자동 조치가 막았고 11/25 에는 사람이 놓쳤습니다
 2. 어느 임계에서 발동했는지 `/home/backup/thermal-20261211/thermal-guard.tsv` 와
-   `journalctl -t thermal-guard` 로 확인 (`stale` 열에 정지값 의심 노드가 기록됩니다)
-3. **정지값(유형 12)에 의한 오발동 가능성을 먼저 배제**하십시오 — 발동 직전 표본이
+   `journalctl -t thermal-guard` 로 확인 (`bmc_latched` 열에 래치 의심 노드가, `bmc_latched_n` 에 그 개수가 기록됩니다.
+   ★ 00:35 UTC 이전 행은 17열 판본이라 마지막 열 이름이 `stale` 입니다)
+3. **센서 래치(유형 1)에 의한 오발동 가능성을 먼저 배제**하십시오 — 발동 직전 표본이
    계속 동일했는지 확인
 4. 냉각 평형 회복 전에는 재기동하지 않습니다 (C-1-b)
 

@@ -24,10 +24,14 @@
 
 - 가중치 0 이므로 `_ensemble_score:79` (`weighted = [m for m, w in weights.items() if w > 0]`)
   에서 **`used`/`excluded` 양쪽 어디에도 들어가지 않습니다** → 점수에 아무 기여가 없음
-- 그런데 사이클마다 **NPU 임베딩 요청 4건**(ESXi 서버 4대 × 1건)을 점유했습니다
-- `npu-embed` 는 단일 파드이고 요청이 **직렬 처리**되므로(§11 실측), 이 4건이
-  액침 노드 경로(가중치 0.15)를 큐 뒤로 밀어냈습니다
-- 사이클당 임베딩 요청 **9건 → 5건**. 실효 타임아웃 상한 4초 ÷ 0.8초/건 = 5건과 일치
+- ★ **2026-12-19 정정:** 당초 "사이클마다 NPU 임베딩 요청 4건을 점유하므로
+  9건 → 5건" 으로 적었으나 **틀렸습니다.** `self-pred-push` 는
+  `/predict/esxi/all` 을 **2026-05-18 부터 호출하지 않습니다**
+  (`self-pred-push.yaml:83-89` 주석 처리, 가동본 일치 확인). 저장소 전체에
+  다른 호출자도 없습니다
+- VictoriaMetrics 에 `target_type="esxi"` 계열이 **존재하지 않습니다** — 독립 확증
+- 따라서 **이 변경은 실행 시점에 아무것도 바꾸지 않습니다.** 사이클당 임베딩
+  요청은 처음부터 5건이었습니다. **죽은 코드 제거이지 용량 개선이 아닙니다**
 
 근거: `docs/maintenance/20261218-xgboost-nonoperation.md` §11
 
@@ -35,13 +39,13 @@
 
 | 계열 | 변경 전 | 변경 후 |
 |---|---|---|
-| `failure_pred_model_score{target_type="esxi", model="llm_embedding"}` | 존재 (`model_scores` 는 가중치와 무관하게 점수 있는 모델을 전부 노출) | **소멸** |
+| `failure_pred_model_score{target_type="esxi", model="llm_embedding"}` | ★ **존재한 적 없음** (ESXi 경로 미호출) | 변화 없음 |
 | `failure_pred_model_ok{target_type="esxi", model="llm_embedding"}` | **원래 없음** (가중치 0 → `used`/`excluded` 미포함) | 없음 (변화 없음) |
 | `failure_pred_score{target_type="esxi"}` | — | **값 불변** (가중치 0 이었으므로) |
 | 액침 노드 경로 전 계열 | — | 변화 없음 (가용률은 개선 예상) |
 
-실증 기간의 ESXi `llm_embedding` 점수 이력은 **VictoriaMetrics 와
-`/home/archive/20261218-tranche1/` 보관본에 그대로 남아 있습니다.**
+★ 실증 기간에 ESXi `llm_embedding` 점수 이력은 **애초에 없습니다.**
+`failure_pred_score` 는 전 기간 `target_type="node"` 5계열뿐이었습니다.
 
 ### 적용 상태
 
@@ -60,8 +64,10 @@
 ### ★ 효과 판정 — **미확정입니다**
 
 제거 전후 측정(§11 결과 2)은 **부하 발생기를 끈 조건**에서 수행했습니다.
-실가동에는 발생기가 용량의 약 2/3(초당 약 0.83건)을 상시 점유하므로,
-**이 변경으로 충분한지는 아직 확인되지 않았습니다.**
+★ **이 변경으로는 아무것도 개선되지 않습니다** — ESXi 경로가 호출된 적이
+없기 때문입니다 (위 '왜' 항목의 정정). 임베딩 큐를 실제로 채우는 것은
+`self-pred-push`(5건/분)·`inference-watchdog`(10건/분, 30초 주기)·
+부하 발생기(약 50건/분)입니다.
 
 ### 관측 계획 (재가동 후) — C-2 포함
 
@@ -71,7 +77,8 @@
 | 2 | `count(failure_pred_model_score{model="llm_embedding"})` | 9 → 5 |
 | 3 | 앙상블 `/health` 응답시간 | 5.0초(watchdog 임계) 미만 유지 |
 | 4 | `failure_pred_score{target_type="esxi"}` | 변경 전후 동일 |
-| 5 | ★ **발생기 ON** 상태 동시 5건 지연 분포 | **5건 중 3건 이상 3초 이내 → 개선됨 / 2건 이하 → 구조적 한계** |
+| 5 | ★ **발생기 ON** 상태 동시 5건 지연 분포 | **3건 이상 → 개선됨 / 2건 이하 → 구조적 한계**. ★ 사전 등록 예측: **2건** (근거 문서 13절) |
+| 7 | ★ `inference-watchdog` ON/OFF 두 조건에서 `queue` 측정 | watchdog 의 기여분 분리 |
 | 6 | ★ `npu-embed` 큐 지연 추이 | `THROTTLE_LATENCY_SEC=5.0` 의 실제 억제 진입 수준 확인 |
 
 판정 기준과 구조적 한계 시의 검토 3안(발생기 `INTERVAL_SEC` 상향 / 요청
